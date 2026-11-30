@@ -278,6 +278,32 @@ function LancamentosHoras({ lancamentos, usuarios, categorias, pis, pi, editavel
     onSalvo?.();
   };
 
+  // ---- classificação em lote: marca as linhas e aplica o mesmo código de uma vez ----
+  const [marcadas, setMarcadas] = useState(() => new Set());
+  const [loteNormal, setLoteNormal] = useState("");
+  const [loteExtra, setLoteExtra] = useState("");
+  const [aplicandoLote, setAplicandoLote] = useState(false);
+  const alternarLinha = (id) => setMarcadas((p) => { const s = new Set(p); s.has(id) ? s.delete(id) : s.add(id); return s; });
+  const todasMarcadas = lancamentos.length > 0 && lancamentos.every((l) => marcadas.has(l.id));
+  const marcarSemCodigo = () => setMarcadas(new Set(lancamentos.filter((l) => (l.normais > 0 && !l.categoria_normal_id) || (l.extras > 0 && !l.categoria_extra_id)).map((l) => l.id)));
+  const selecionadas = lancamentos.filter((l) => marcadas.has(l.id));
+  const aplicarLote = async () => {
+    if (!selecionadas.length || (!loteNormal && !loteExtra)) return;
+    setAplicandoLote(true);
+    const patch = { ...(loteNormal ? { categoria_normal_id: loteNormal === "limpar" ? null : loteNormal } : {}), ...(loteExtra ? { categoria_extra_id: loteExtra === "limpar" ? null : loteExtra } : {}) };
+    const { error } = await supabase.from("apontamentos_horas").update(patch).in("id", selecionadas.map((l) => l.id));
+    setAplicandoLote(false);
+    if (error) {
+      avisar(/categoria_/.test(error.message) ? "O banco ainda não tem os campos de código. Rode o script horas-por-codigo.sql no Supabase." : `Não foi possível salvar: ${error.message}`, "erro", 8000);
+      return;
+    }
+    const cod = (v) => (v === "limpar" ? "sem código" : categorias.find((c) => c.id === v)?.codigo || "");
+    await registrarLog(usuario, "Classificou horas em lote", `${pi.codigo} — ${selecionadas.length} lançamento(s)${loteNormal ? ` · normais → ${cod(loteNormal)}` : ""}${loteExtra ? ` · extras → ${cod(loteExtra)}` : ""}`);
+    avisar(`${selecionadas.length} lançamento(s) classificado(s).`);
+    setMarcadas(new Set()); setLoteNormal(""); setLoteExtra("");
+    onSalvo?.();
+  };
+
   const SeletorCodigo = ({ l, campo, horas }) => (
     <div className="flex items-center gap-1.5">
       <Select value={l[campo] || ""} disabled={!editavel || horas <= 0} onChange={(e) => classificar(l, campo, e.target.value)}
@@ -296,6 +322,33 @@ function LancamentosHoras({ lancamentos, usuarios, categorias, pis, pi, editavel
         <h2 className="titulo-quadro text-cyan">Lançamentos de horas do PI</h2>
         <span className="text-xs text-muted">{lancamentos.length} lançamento(s){semCodigo ? <span className="text-amber font-semibold"> · {semCodigo} sem código</span> : ""}</span>
       </div>
+      {editavel && lancamentos.length > 0 && (
+        <div className={`px-4 md:px-5 py-2.5 border-b border-line flex flex-wrap items-center gap-2 print:hidden ${selecionadas.length ? "bg-cyan/5" : ""}`}>
+          <span className="text-sm font-semibold">{selecionadas.length} selecionado(s)</span>
+          <button onClick={() => setMarcadas(new Set(lancamentos.map((l) => l.id)))} className="btn btn-contorno btn-sm">Marcar todos</button>
+          {semCodigo > 0 && <button onClick={marcarSemCodigo} className="btn btn-contorno btn-sm">Marcar sem código ({semCodigo})</button>}
+          <button onClick={() => setMarcadas(new Set())} disabled={!selecionadas.length} className="btn btn-fantasma btn-sm">Desmarcar todos</button>
+          <div className="flex flex-wrap items-center gap-2 ml-auto">
+            <label className="flex items-center gap-1.5 text-xs text-muted">Cód. normais
+              <Select value={loteNormal} onChange={(e) => setLoteNormal(e.target.value)} className="input !py-1 !px-2 !text-xs !w-[110px] font-mono" aria-label="Código das horas normais em lote">
+                <option value="">não alterar</option>
+                <option data-fixo value="limpar">— limpar —</option>
+                {categorias.map((c) => <option key={c.id} value={c.id}>{c.codigo} · {c.nome}</option>)}
+              </Select>
+            </label>
+            <label className="flex items-center gap-1.5 text-xs text-muted">Cód. extras
+              <Select value={loteExtra} onChange={(e) => setLoteExtra(e.target.value)} className="input !py-1 !px-2 !text-xs !w-[110px] font-mono" aria-label="Código das horas extras em lote">
+                <option value="">não alterar</option>
+                <option data-fixo value="limpar">— limpar —</option>
+                {categorias.map((c) => <option key={c.id} value={c.id}>{c.codigo} · {c.nome}</option>)}
+              </Select>
+            </label>
+            <button onClick={aplicarLote} disabled={!selecionadas.length || (!loteNormal && !loteExtra) || aplicandoLote} className="btn btn-primario btn-sm">
+              {aplicandoLote ? <><Spinner /> Aplicando...</> : `Aplicar a ${selecionadas.length || "—"}`}
+            </button>
+          </div>
+        </div>
+      )}
       {lancamentos.length === 0 ? (
         <div className="p-6 text-sm text-muteddim">Nenhum lançamento de horas neste PI.</div>
       ) : (
@@ -303,6 +356,8 @@ function LancamentosHoras({ lancamentos, usuarios, categorias, pis, pi, editavel
           <table className="w-full text-sm min-w-[900px]">
             <thead>
               <tr className="bg-panel text-left">
+                {editavel && <th className="pl-3 py-2.5 w-8 print:hidden"><input type="checkbox" className="w-4 h-4 accent-cyan align-middle" checked={todasMarcadas}
+                  onChange={() => setMarcadas(todasMarcadas ? new Set() : new Set(lancamentos.map((l) => l.id)))} aria-label="Marcar ou desmarcar todos" /></th>}
                 <th className="px-3 py-2.5 titulo-secao">Nome</th>
                 <th className="px-3 py-2.5 titulo-secao">Função</th>
                 <th className="px-3 py-2.5 titulo-secao">Data</th>
@@ -319,7 +374,8 @@ function LancamentosHoras({ lancamentos, usuarios, categorias, pis, pi, editavel
               {lancamentos.map((l) => {
                 const p = pessoa(l.usuario_id);
                 return (
-                  <tr key={l.id} className="hover:bg-panel/50">
+                  <tr key={l.id} className={`hover:bg-panel/50 ${marcadas.has(l.id) ? "bg-cyan/5" : ""}`}>
+                    {editavel && <td className="pl-3 py-2 print:hidden"><input type="checkbox" className="w-4 h-4 accent-cyan align-middle" checked={marcadas.has(l.id)} onChange={() => alternarLinha(l.id)} aria-label="Selecionar lançamento" /></td>}
                     <td className="px-3 py-2 font-medium">
                       {p?.nome || nomeLancamento(l)}
                       {l.status === "pendente" && <span className="selo bg-amber/10 text-amber ml-1.5" title="Ainda não aprovado — conta como horas normais">pendente</span>}
@@ -347,7 +403,7 @@ function LancamentosHoras({ lancamentos, usuarios, categorias, pis, pi, editavel
             </tbody>
             <tfoot>
               <tr className="bg-panel border-t-2 border-line">
-                <td className="px-3 py-3 font-head font-bold" colSpan={5}>Total</td>
+                <td className="px-3 py-3 font-head font-bold" colSpan={editavel ? 6 : 5}>Total</td>
                 <td className="px-3 py-3 text-right font-mono font-bold whitespace-nowrap">{fmtH(totalN)}</td>
                 <td />
                 <td className="px-3 py-3 text-right font-mono font-bold whitespace-nowrap">{fmtH(totalE)}</td>
