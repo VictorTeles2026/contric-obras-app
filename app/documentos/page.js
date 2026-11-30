@@ -42,6 +42,11 @@ function SeloExpira({ data }) {
 }
 // prefixo mais longo primeiro: "PASTA_X-Y" não pode ser confundido com uma pasta "PASTA_X"
 const pastaDoArquivo = (nome, lista) => [...lista].sort((a, b) => b[0].length - a[0].length).find(([p]) => nome.startsWith(`${p}_`));
+// subpastas: o prefixo da subpasta começa com o da pasta de cima (ex: TRANSFER_PROJETOS, PASTA_A_FOTOS).
+// No Transfer, as subpastas continuam com "TRANSFER_": a exclusão automática e os avisos valem para elas.
+const dentroDe = (p, pai) => String(p || "").startsWith(`${pai}_`);
+const ehTransferP = (p) => p === TRANSFER[0] || dentroDe(p, TRANSFER[0]);
+const slugPasta = (nome) => String(nome).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toUpperCase().slice(0, 40);
 const prefixoDaPasta = (nome) => `PASTA_${String(nome).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toUpperCase().slice(0, 40)}`;
 const limparParte = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toUpperCase();
 function sugerirNome(prefixo, pi) {
@@ -86,6 +91,8 @@ export default function DocumentosPage() {
   const [pastasCliente, setPastasCliente] = useState([]); // [{ id, cliente_id, prefixo }] pastas inteiras liberadas
   const [filtroPasta, setFiltroPasta] = useState("");
   const [novaPasta, setNovaPasta] = useState(null);       // nome digitado (modal aberto)
+  const [novaPastaPai, setNovaPastaPai] = useState("");   // prefixo da pasta de cima ("" = raiz)
+  const [excluindoPasta, setExcluindoPasta] = useState(null); // prefixo da pasta própria a apagar
   const [liberandoPasta, setLiberandoPasta] = useState(null); // [prefixo, nome]
   const classificacoes = [TRANSFER, EVIDENCIA, ...CLASSIFICACOES, ...pastasPi.map((p) => [p.prefixo, p.nome])];
   const [avisarTransfer, setAvisarTransfer] = useState([]); // clientes que recebem os arquivos do Transfer neste envio
@@ -219,7 +226,7 @@ export default function DocumentosPage() {
       if (error) { avisar(`Falha ao enviar "${arq.name}": ${error.message}`, "erro", 6000); continue; }
       existentes.add(nome); ok++;
       if (prefixo === "ATA_REUNIAO") atas++;
-      if (prefixo === TRANSFER[0]) { transferEnviados.push(nome); transferTamanhos[nome] = arq.size; }
+      if (ehTransferP(prefixo)) { transferEnviados.push(nome); transferTamanhos[nome] = arq.size; }
       await registrarLog(usuario, "Enviou documento", `${resultado.pi.codigo} — ${nome} (${classificacoes.find(([p]) => p === prefixo)?.[1]})`);
     }
     setEnviando(false);
@@ -272,21 +279,47 @@ export default function DocumentosPage() {
 
   const termo = busca.trim().toLowerCase();
   const itensFiltrados = (resultado?.itens || []).filter((i) =>
-    (!filtroTipo || i.tipo === filtroTipo) && (!filtroPasta || i.prefixo === filtroPasta) && (!termo || `${i.nome} ${i.detalhe || ""}`.toLowerCase().includes(termo)));
-  const qtdNaPasta = (prefixo) => (resultado?.itens || []).filter((i) => i.prefixo === prefixo).length;
+    (!filtroTipo || i.tipo === filtroTipo) && (!filtroPasta || i.prefixo === filtroPasta || dentroDe(i.prefixo, filtroPasta)) && (!termo || `${i.nome} ${i.detalhe || ""}`.toLowerCase().includes(termo)));
+  const qtdNaPasta = (prefixo) => (resultado?.itens || []).filter((i) => i.prefixo === prefixo || dentroDe(i.prefixo, prefixo)).length;
+  // árvore de pastas: a pasta de cima é a de prefixo mais longo que contém este
+  const paiDe = (p) => classificacoes.filter(([q]) => q !== p && dentroDe(p, q)).sort((a, b) => b[0].length - a[0].length)[0]?.[0] || null;
+  const filhosDe = (p) => classificacoes.filter(([q]) => paiDe(q) === p);
+  const caminhoDe = (p) => { const c = []; for (let x = p; x; x = paiDe(x)) c.unshift(x); return c; };
+  const rotuloDe = (p) => classificacoes.find(([q]) => q === p)?.[1] || p;
+  const rotuloCompleto = (p) => caminhoDe(p).map(rotuloDe).join(" › ");
   const clientesDaPasta = (prefixo) => pastasCliente.filter((d) => d.prefixo === prefixo);
 
   const criarPasta = async () => {
     const nome = (novaPasta || "").trim();
     if (!nome || !resultado?.pi) return;
-    const prefixo = prefixoDaPasta(nome);
-    if (classificacoes.some(([p, l]) => p === prefixo || l.toLowerCase() === nome.toLowerCase())) { avisar("Já existe uma pasta com esse nome neste PI.", "erro"); return; }
+    const prefixo = novaPastaPai ? `${novaPastaPai}_${slugPasta(nome)}` : prefixoDaPasta(nome);
+    if (classificacoes.some(([p, l]) => p === prefixo || (l.toLowerCase() === nome.toLowerCase() && (paiDe(p) || "") === novaPastaPai))) { avisar("Já existe uma pasta com esse nome neste local.", "erro"); return; }
     const { data, error } = await supabase.from("pi_pastas").insert({ pi_id: resultado.pi.id, prefixo, nome, criado_por_nome: usuario?.nome }).select().single();
     if (error) { avisar(/pi_pastas/.test(error.message) ? "Rode o script documentos-pastas.sql no Supabase." : `Não foi possível criar: ${error.message}`, "erro", 7000); return; }
     setPastasPi((p) => [...p, data].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")));
     await registrarLog(usuario, "Criou pasta de documentos", `${resultado.pi.codigo} — ${nome}`);
     avisar(`Pasta "${nome}" criada. Escolha-a como classificação ao enviar arquivos.`);
     setNovaPasta(null);
+  };
+  // apaga a pasta própria + subpastas; os arquivos de dentro também (só quem pode excluir documentos)
+  const apagarPasta = async (prefixo, motivo) => {
+    const pastas = pastasPi.filter((x) => x.prefixo === prefixo || dentroDe(x.prefixo, prefixo));
+    const arquivos = (resultado?.itens || []).filter((i) => i.caminho && (i.prefixo === prefixo || dentroDe(i.prefixo, prefixo)));
+    if (arquivos.length && !podeExcluirDoc) return { erro: `A pasta tem ${arquivos.length} arquivo(s) e seu perfil não pode excluir documentos. Mova ou peça a quem tem permissão.` };
+    for (const a of arquivos) {
+      const r = await excluirDocumento({ caminho: a.caminho, pi: resultado.pi, usuario, motivo: `${motivo} (pasta "${rotuloCompleto(prefixo)}" apagada)` });
+      if (!r.ok) return { erro: `Não foi possível apagar "${a.nome}": ${r.erro || "erro"}` };
+      await supabase.from("cliente_documentos").delete().eq("caminho", a.caminho);
+    }
+    const prefixos = pastas.map((x) => x.prefixo);
+    await supabase.from("cliente_pastas").delete().eq("pi_id", resultado.pi.id).in("prefixo", prefixos);
+    const { error } = await supabase.from("pi_pastas").delete().eq("pi_id", resultado.pi.id).in("prefixo", prefixos);
+    if (error) return { erro: `Não foi possível apagar a pasta: ${error.message}` };
+    await registrarLog(usuario, "Apagou pasta de documentos", `${resultado.pi.codigo} — ${rotuloCompleto(prefixo)} · ${pastas.length - 1} subpasta(s) · ${arquivos.length} arquivo(s) · motivo: ${motivo}`);
+    avisar(`Pasta apagada${arquivos.length ? ` com ${arquivos.length} arquivo(s)` : ""}.`, "info");
+    if (filtroPasta === prefixo || dentroDe(filtroPasta, prefixo)) setFiltroPasta(paiDe(prefixo) || "");
+    buscar(resultado.pi.id);
+    return { ok: true };
   };
   const contagem = (t) => (resultado?.itens || []).filter((i) => !t || i.tipo === t).length;
 
@@ -387,19 +420,35 @@ export default function DocumentosPage() {
             <div className="cartao p-3 mb-3 flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="titulo-secao">Pastas</span>
-                {editavel && <button onClick={() => setNovaPasta("")} className="btn btn-contorno btn-sm"><Icone nome="mais2" className="w-4 h-4" /> Nova pasta</button>}
+                {editavel && <button onClick={() => { setNovaPasta(""); setNovaPastaPai(filtroPasta || ""); }} className="btn btn-contorno btn-sm"><Icone nome="mais2" className="w-4 h-4" /> {filtroPasta ? `Nova pasta em "${rotuloDe(filtroPasta)}"` : "Nova pasta"}</button>}
               </div>
+              {/* caminho da pasta aberta: Todas › Contric Transfer › Projetos */}
+              {filtroPasta && (
+                <div className="flex flex-wrap items-center gap-1 text-xs">
+                  <button onClick={() => setFiltroPasta("")} className="text-cyan hover:underline">Todas</button>
+                  {caminhoDe(filtroPasta).map((p) => (
+                    <span key={p} className="flex items-center gap-1"><span className="text-muteddim">›</span>
+                      <button onClick={() => setFiltroPasta(p)} className={p === filtroPasta ? "font-semibold" : "text-cyan hover:underline"}>{rotuloDe(p)}</button></span>
+                  ))}
+                </div>
+              )}
               <div className="flex flex-wrap gap-1.5">
-                <button onClick={() => setFiltroPasta("")} className={`chip ${!filtroPasta ? "chip-ativo" : ""}`}>Todas</button>
-                {classificacoes.map(([p, l]) => {
+                {!filtroPasta && <button onClick={() => setFiltroPasta("")} className="chip chip-ativo">Todas</button>}
+                {filtroPasta && filhosDe(filtroPasta).length === 0 && <span className="text-xs text-muteddim">Sem subpastas. {editavel ? "Use \"Nova pasta\" para criar uma aqui dentro." : ""}</span>}
+                {(filtroPasta ? filhosDe(filtroPasta) : classificacoes.filter(([p]) => !paiDe(p))).map(([p, l]) => {
                   const lib = clientesDaPasta(p).length, propria = pastasPi.some((x) => x.prefixo === p);
-                  const ehTransfer = p === TRANSFER[0];
+                  const ehTransfer = ehTransferP(p);
                   return (
                     <span key={p} className={`inline-flex items-center rounded-full border ${filtroPasta === p ? "border-cyan bg-cyan/10" : ehTransfer ? "border-amber/50 bg-amber/5" : "border-line"}`}>
                       <button onClick={() => setFiltroPasta(filtroPasta === p ? "" : p)} className={`pl-3 pr-2 py-1 text-xs font-semibold ${filtroPasta === p ? "text-cyan" : "text-textmain"}`}
                         title={ehTransfer ? `Arquivos temporários: apagados ${DIAS_TRANSFER} dias após o envio` : propria ? `Pasta própria do ${resultado.pi?.codigo}` : "Classificação geral (Configurações)"}>
-                        {ehTransfer ? <span className="mr-1">⏳</span> : <Icone nome="pasta" className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />}{l} <span className="text-muted font-normal">({qtdNaPasta(p)})</span>
+                        {ehTransfer && !paiDe(p) ? <span className="mr-1">⏳</span> : <Icone nome="pasta" className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />}{l} <span className="text-muted font-normal">({qtdNaPasta(p)})</span>
+                        {filhosDe(p).length > 0 && <span className="text-muteddim font-normal ml-1">· {filhosDe(p).length} sub ›</span>}
                       </button>
+                      {editavel && propria && (
+                        <button onClick={() => setExcluindoPasta(p)} title="Apagar esta pasta (e as subpastas)" aria-label={`Apagar a pasta ${l}`}
+                          className="px-1.5 py-1 border-l border-line text-muteddim hover:text-red"><Icone nome="lixo" className="w-3.5 h-3.5 inline -mt-0.5" /></button>
+                      )}
                       {podeLiberarCliente && (
                         <button onClick={() => setLiberandoPasta([p, l])} title="Liberar a pasta inteira para clientes deste PI"
                           className={`pr-2.5 pl-1.5 py-1 border-l border-line text-xs ${lib ? "text-cyan font-semibold" : "text-muted hover:text-cyan"}`}>
@@ -412,7 +461,7 @@ export default function DocumentosPage() {
               </div>
             </div>
 
-            {filtroPasta === TRANSFER[0] && (
+            {ehTransferP(filtroPasta) && (
               <Aviso tipo="alerta" className="mb-3">
                 <strong>Contric Transfer</strong> — área temporária de troca de arquivos com o cliente. Cada arquivo é <strong>apagado automaticamente {DIAS_TRANSFER} dias corridos após o envio</strong>.
                 Os clientes escolhidos no envio recebem aviso ao salvar e quando faltam 5 dias, 2 dias e no dia da exclusão. Guarde uma cópia do que precisar manter.
@@ -433,10 +482,10 @@ export default function DocumentosPage() {
                       <button onClick={() => abrir(i)} className="font-semibold text-sm text-left hover:text-cyan hover:underline break-all">{i.nome}</button>
                       <div className="text-xs text-muted truncate">
                         {TIPOS.find(([v]) => v === i.tipo)?.[1]} · {i.data ? formatarDataHora(i.data) : "—"}{i.tamanho ? ` · ${tamanhoLegivel(i.tamanho)}` : ""}
-                        {i.classificacao && i.tipo === "arquivo" ? ` · ${i.classificacao}` : ""}
+                        {i.prefixo && i.tipo === "arquivo" ? ` · ${rotuloCompleto(i.prefixo)}` : ""}
                         {i.detalhe ? ` · ${i.detalhe}` : ""}
                       </div>
-                      {i.prefixo === TRANSFER[0] && <div className="mt-1"><SeloExpira data={i.data} /></div>}
+                      {ehTransferP(i.prefixo) && <div className="mt-1"><SeloExpira data={i.data} /></div>}
                     </div>
                     <div className="flex items-center gap-1 ml-auto">
                       <button onClick={() => abrir(i)} className="btn btn-fantasma btn-sm">Abrir</button>
@@ -493,7 +542,7 @@ export default function DocumentosPage() {
                       <option data-fixo value={TRANSFER[0]}>⏳ {TRANSFER[1]} (apaga em {DIAS_TRANSFER} dias)</option>
                       {CLASSIFICACOES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                       {pastasPi.length > 0 && <optgroup label={`Pastas do ${resultado?.pi?.codigo}`}>
-                        {pastasPi.map((p) => <option key={p.prefixo} value={p.prefixo}>{p.nome}</option>)}
+                        {pastasPi.map((p) => <option key={p.prefixo} value={p.prefixo}>{ehTransferP(p.prefixo) ? "⏳ " : ""}{rotuloCompleto(p.prefixo)}</option>)}
                       </optgroup>}
                     </Select>
                   </label>
@@ -508,7 +557,7 @@ export default function DocumentosPage() {
                 {p.editado && <button onClick={() => alterarPendente(i, { base: sugerirNome(p.prefixo, resultado.pi), editado: false })} className="self-start text-xs text-cyan hover:underline">Voltar à sugestão</button>}
               </div>
             ))}
-            {pendentes.some((p) => p.prefixo === TRANSFER[0]) && (
+            {pendentes.some((p) => ehTransferP(p.prefixo)) && (
               <div className="rounded-xl border border-amber/40 bg-amber/5 p-3 flex flex-col gap-2">
                 <div className="text-sm font-semibold">⏳ Contric Transfer — disponível até {expiraEm(Date.now()).toLocaleDateString("pt-BR")} e depois apagado automaticamente</div>
                 <div className="text-xs text-muted">Clientes que recebem o(s) arquivo(s) e os avisos (agora, com 5 dias, 2 dias e no dia da exclusão):</div>
@@ -545,6 +594,15 @@ export default function DocumentosPage() {
           onMudou={(lista) => setDocsCliente((p) => [...p.filter((d) => d.caminho !== liberando.caminho), ...lista])}
           onFechar={() => setLiberando(null)} />
       )}
+      {excluindoPasta && (() => {
+        const subs = pastasPi.filter((x) => dentroDe(x.prefixo, excluindoPasta)).length;
+        const arqs = (resultado?.itens || []).filter((i) => i.caminho && (i.prefixo === excluindoPasta || dentroDe(i.prefixo, excluindoPasta))).length;
+        return (
+          <ConfirmarExclusao titulo={`Apagar pasta — ${rotuloCompleto(excluindoPasta)}`}
+            descricao={`${subs ? `As ${subs} subpasta(s) também serão apagadas. ` : ""}${arqs ? `Os ${arqs} arquivo(s) de dentro serão excluídos.` : "A pasta está vazia."} Liberações dessa pasta para clientes são retiradas.`}
+            onFechar={() => setExcluindoPasta(null)} onConfirmar={(motivo) => apagarPasta(excluindoPasta, motivo)} />
+        );
+      })()}
       {novaPasta !== null && (
         <Modal titulo={`Nova pasta — ${resultado?.pi?.codigo}`} onFechar={() => setNovaPasta(null)} largura="max-w-sm"
           rodape={<>
@@ -552,6 +610,13 @@ export default function DocumentosPage() {
             <button onClick={criarPasta} disabled={!novaPasta.trim()} className="btn btn-primario">Criar pasta</button>
           </>}>
           <div className="flex flex-col gap-3">
+            <label className="block"><span className="rotulo">Dentro de</span>
+              <select value={novaPastaPai} onChange={(e) => setNovaPastaPai(e.target.value)} className="input">
+                <option value="">— nenhuma (pasta principal) —</option>
+                {classificacoes.map(([p]) => <option key={p} value={p}>{ehTransferP(p) ? "⏳ " : ""}{rotuloCompleto(p)}</option>)}
+              </select>
+            </label>
+            {ehTransferP(novaPastaPai) && <div className="text-xs text-amber">Subpasta do Contric Transfer: os arquivos dela também são apagados {DIAS_TRANSFER} dias após o envio.</div>}
             <label className="block"><span className="rotulo">Nome da pasta</span>
               <input value={novaPasta} onChange={(e) => setNovaPasta(e.target.value)} onKeyDown={(e) => e.key === "Enter" && criarPasta()} className="input" autoFocus placeholder="Ex: Projeto elétrico" /></label>
             <div className="text-xs text-muteddim">A pasta vale só para este PI. Ela aparece como classificação ao enviar arquivos e na janela de acessos dos clientes (Clientes → Acessos).</div>
