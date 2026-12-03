@@ -6,7 +6,7 @@ import { avisarAlocacao } from "../../lib/notificacoes";
 import { useAuth, podeEditar, pode } from "../../lib/AuthContext";
 import { supabase } from "../../lib/supabase";
 import { hojeISO as todayISO, addDias, isoLocal } from "../../lib/datas";
-import { LISTA_STATUS_ETAPA as STATUS, AREAS, STATUS_PI, COR_STATUS_PI, STATUS_ETAPA, FERIADOS_EXTRAS, datasAlertaEtapa, consolidarMacros, dataPlausivel } from "../../lib/constantes";
+import { avancoPonderado, LISTA_STATUS_ETAPA as STATUS, AREAS, STATUS_PI, COR_STATUS_PI, STATUS_ETAPA, FERIADOS_EXTRAS, datasAlertaEtapa, consolidarMacros, dataPlausivel } from "../../lib/constantes";
 import { useToast, traduzirErro } from "../../lib/Toast";
 import PainelShell from "../../components/PainelShell";
 import { AbasCronograma, SeletorPi } from "../../components/ui";
@@ -422,9 +422,7 @@ export default function CronogramaPage() {
 
   // resumo do PI para o cabeçalho
   const contagem = Object.fromEntries(STATUS.map(([v]) => [v, macroEtapas.filter((e) => e.status === v).length]));
-  const progressoPi = macroEtapas.length
-    ? Math.round(macroEtapas.reduce((s, e) => s + (e.status === "concluida" ? 100 : Number(e.percentual) || 0), 0) / macroEtapas.length)
-    : 0;
+  const progressoPi = avancoPonderado(etapasDoPi) ?? 0;
 
   return (
     <PainelShell>

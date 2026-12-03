@@ -418,6 +418,7 @@ export function JanelaPi({ modo, pi, onFechar, onSalvo }) {
   const { avisar } = useToast();
   const { dados: pis, carregando: carregandoPis } = useTabela("pis", { select: "*" });
   const { dados: categorias } = useTabela("categorias_orcamento", { order: { coluna: "ordem" } });
+  const { dados: clientesCad } = useTabela("clientes", { select: "id,nome,email,telefone,empresa,ativo", order: { coluna: "nome" } });
   const { dados: orcamentos, carregando } = useTabela("orcamento_pi_item", { filtro: [["pi_id", pi?.id]] });
   const valoresAtuais = modo === "edit" ? Object.fromEntries(orcamentos.map((o) => [o.categoria_id, o.valor_orcado])) : {};
   // contrato: obras (PIs filhos) já existentes + os orçamentos de cada uma
@@ -521,7 +522,7 @@ export function JanelaPi({ modo, pi, onFechar, onSalvo }) {
   if (modo === "edit" && (carregando || carregandoPis || orcFilhos === null)) return null;
   return (
     <>
-      {aberta && <PiModal modo={modo} piInicial={pi} categorias={categorias} valoresIniciais={valoresAtuais} todosPis={pis} obrasIniciais={obrasIniciais}
+      {aberta && <PiModal modo={modo} piInicial={pi} categorias={categorias} valoresIniciais={valoresAtuais} todosPis={pis} obrasIniciais={obrasIniciais} clientesCad={clientesCad}
         onSalvar={salvar} onCancelar={onFechar} podeCadastrarCliente={pode(usuario, "cliente.gerenciar")} />}
       {clienteNovo && <FormCliente inicial={clienteNovo} onFechar={() => { setClienteNovo(null); if (!vaiMostrarCredenciais.current) onFechar(); }}
         onSalvo={(r) => { if (r?.senha) { vaiMostrarCredenciais.current = true; setCredenciais({ ...r, titulo: "Cliente cadastrado" }); } }} />}
@@ -529,7 +530,7 @@ export function JanelaPi({ modo, pi, onFechar, onSalvo }) {
     </>
   );
 }
-function PiModal({ modo, piInicial, categorias, valoresIniciais, onSalvar, onCancelar, podeCadastrarCliente = false, todosPis = [], obrasIniciais = [] }) {
+function PiModal({ modo, piInicial, categorias, valoresIniciais, onSalvar, onCancelar, podeCadastrarCliente = false, todosPis = [], obrasIniciais = [], clientesCad = [] }) {
   const [codigo, setCodigo] = useState(piInicial?.codigo || "");
   // contrato com várias obras: este PI é o PI Pai e as obras (filhos) são configuradas aqui embaixo
   const [ehContrato, setEhContrato] = useState(obrasIniciais.length > 0);
@@ -645,6 +646,22 @@ function PiModal({ modo, piInicial, categorias, valoresIniciais, onSalvar, onCan
             <input type="number" min="0" step="0.01" value={valorContrato} onChange={(e) => setValorContrato(e.target.value)} className="input text-right" placeholder="0,00" />
           </Campo>
         </>)}
+        {/* contatos já cadastrados da mesma empresa (Clientes): escolher preenche nome, e-mail e telefone */}
+        {(() => {
+          const k = (s) => String(s || "").trim().toLocaleLowerCase("pt-BR");
+          const daEmpresa = clientesCad.filter((c) => c.ativo !== false && k(cliente) && k(c.empresa) === k(cliente));
+          const atual = daEmpresa.find((c) => k(c.email) === k(respEmail) && respEmail);
+          return (
+            <Campo rotulo="Selecionar contato cadastrado" className="col-span-2 md:col-span-6"
+              dica={!k(cliente) ? "Preencha o Cliente para ver os contatos cadastrados dessa empresa." : daEmpresa.length ? `${daEmpresa.length} contato(s) de ${cliente} em Clientes. Ou digite abaixo um responsável novo.` : `Nenhum contato de ${cliente} cadastrado em Clientes — digite abaixo.`}>
+              <Select value={atual?.id || ""} disabled={!daEmpresa.length} className="input"
+                onChange={(e) => { const c = daEmpresa.find((x) => x.id === e.target.value); if (!c) return; setRespNome(c.nome || ""); setRespEmail(c.email || ""); setRespTelefone(c.telefone || ""); setCadastrarCliente(false); }}>
+                <option value="">{daEmpresa.length ? "— escolher contato —" : "— nenhum contato desta empresa —"}</option>
+                {daEmpresa.map((c) => <option key={c.id} value={c.id}>{c.nome}{c.email ? ` · ${c.email}` : ""}</option>)}
+              </Select>
+            </Campo>
+          );
+        })()}
         <Campo rotulo="Responsável pelo PI no cliente" className="col-span-2 md:col-span-2"><input value={respNome} onChange={(e) => setRespNome(e.target.value)} className="input" placeholder="Nome" /></Campo>
         <Campo rotulo="E-mail do responsável" className="col-span-2 md:col-span-2"><input value={respEmail} onChange={(e) => setRespEmail(e.target.value)} className="input" inputMode="email" autoCapitalize="none" /></Campo>
         <Campo rotulo="Telefone do responsável" className="col-span-2 md:col-span-2"><input value={respTelefone} onChange={(e) => setRespTelefone(e.target.value)} className="input" inputMode="tel" /></Campo>

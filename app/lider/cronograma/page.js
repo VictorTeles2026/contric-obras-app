@@ -10,7 +10,7 @@ import MobileShell from "../../../components/MobileShell";
 import { Esqueleto, EstadoVazio } from "../../../components/ui";
 import Icone from "../../../components/Icone";
 import { ModalQrPi } from "../../../components/LeitorQR";
-import { STATUS_ETAPA, porOrdem, consolidarMacros } from "../../../lib/constantes";
+import { avancoPonderado, STATUS_ETAPA, porOrdem, consolidarMacros } from "../../../lib/constantes";
 
 export default function LiderCronogramaPage() {
   const { usuario } = useAuth();
@@ -94,7 +94,7 @@ function ResumoObra({ pi, etapas, usuario }) {
   const fin = useFinanceiroPi(pi);
   const ets = consolidarMacros(etapas);
   const macros = ets.filter((e) => !e.parent_etapa_id);
-  const avanco = macros.length ? Math.round(macros.reduce((s, e) => s + (e.status === "concluida" ? 100 : Number(e.percentual) || 0), 0) / macros.length) : 0;
+  const avanco = avancoPonderado(ets) ?? 0;
   const atrasadas = ets.filter((e) => !e.calculada && e.status !== "concluida" && (diasAte(e.data_prevista_fim) ?? 0) < 0).length;
   const cons = verHoras ? consumo(fin, "moi_horas") : null;
   const linhas = verHoras ? fin.grupo("moi_horas") : [];

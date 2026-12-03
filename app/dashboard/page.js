@@ -8,7 +8,7 @@ import "react-resizable/css/styles.css";
 import { useTabela } from "../../lib/dados";
 import { useAuth, pode } from "../../lib/AuthContext";
 import { diasAte, formatarData, saudacao } from "../../lib/datas";
-import { STATUS_PI, COR_STATUS_PI, PRAZOS, consolidarMacros } from "../../lib/constantes";
+import { avancoPonderado, previstoPonderado, STATUS_PI, COR_STATUS_PI, PRAZOS, consolidarMacros } from "../../lib/constantes";
 import { horasDoLancamento } from "../../lib/horas";
 import PainelShell from "../../components/PainelShell";
 import { CabecalhoPagina, Esqueleto, EstadoVazio, BotaoLimpar } from "../../components/ui";
@@ -124,8 +124,8 @@ export default function DashboardPage() {
   const progressoDoPi = (piId) => {
     const macros = etapas.filter((e) => e.pi_id === piId && !e.parent_etapa_id);
     if (!macros.length) return null;
-    const soma = macros.reduce((s, e) => s + (e.status === "concluida" ? 100 : Number(e.percentual) || 0), 0);
-    return Math.round(soma / macros.length);
+    return avancoPonderado(etapas.filter((e) => e.pi_id === piId));
+    // (avanço ponderado pela duração das atividades)
   };
 
   const termo = busca.trim().toLowerCase();
@@ -388,11 +388,11 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
     const ets = doPi(etapas);
     const macros = ets.filter((e) => !e.parent_etapa_id);
     const pct = (e) => (e.status === "concluida" ? 100 : Math.min(100, Number(e.percentual) || 0));
-    const avanco = macros.length ? Math.round(macros.reduce((s, e) => s + pct(e), 0) / macros.length) : null;
+    const avanco = avancoPonderado(ets);
     // ritmo: avanço real ÷ previsto para hoje
     const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
     const comDatas = macros.filter((e) => e.data_prevista_inicio && e.data_prevista_fim);
-    const plan = comDatas.length ? comDatas.reduce((s, e) => { const i = new Date(`${e.data_prevista_inicio}T00:00:00`), f = new Date(`${e.data_prevista_fim}T23:59:59`); return s + Math.max(0, Math.min(1, (hoje - i) / Math.max(1, f - i))) * 100; }, 0) / comDatas.length : null;
+    const planP = previstoPonderado(ets); const plan = planP === null ? null : planP;
     const ritmo = plan !== null && plan >= 0.5 && avanco !== null ? Math.round((avanco / plan) * 100) : null;
     // consumo (realizado ÷ orçado) — horas somam os lançamentos
     const itens = doPi(orc);

@@ -6,7 +6,7 @@ import { useTabela, chamarApi } from "../lib/dados";
 import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../lib/Toast";
 import { tsLocal, diasAte as diffDias, formatarData as formatarDataIso } from "../lib/datas";
-import { AREAS, STATUS_ETAPA, PRAZOS, datasAlertaEtapa, consolidarMacros, LISTA_STATUS_ETAPA } from "../lib/constantes";
+import { avancoPonderado, AREAS, STATUS_ETAPA, PRAZOS, datasAlertaEtapa, consolidarMacros, LISTA_STATUS_ETAPA } from "../lib/constantes";
 
 import { Select, CabecalhoPagina, EstadoVazio, Modal, Aviso } from "./ui";
 import Icone from "./Icone";
@@ -760,7 +760,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
               };
               const pctObra = (obraId) => {
                 const ms = etapasDosPis.filter((e) => e.pi_id === obraId && !e.parent_etapa_id);
-                return ms.length ? Math.round(ms.reduce((s, e) => s + (e.status === "concluida" ? 100 : Number(e.percentual) || 0), 0) / ms.length) : 0;
+                return avancoPonderado(etapasDosPis.filter((e) => e.pi_id === obraId)) ?? 0;
               };
               const renderContrato = ({ pai, obras }) => {
                 const nivel = nivelC(pai.id);

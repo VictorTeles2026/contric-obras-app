@@ -8,7 +8,7 @@ import { useAuth, pode } from "../../lib/AuthContext";
 import { supabase } from "../../lib/supabase";
 import { BUCKET_DOCUMENTOS, linkTemporario, gerarPdfCronograma, gerarExcelCronograma, baseNomeCronograma } from "../../lib/pdfRdo";
 import { formatarData, formatarDataHora, diasAte } from "../../lib/datas";
-import { STATUS_PI, COR_STATUS_PI, PRAZOS, TIPOS_RECURSO, etapasEmArvore, consolidarMacros } from "../../lib/constantes";
+import { avancoPonderado, ritmoPonderado, STATUS_PI, COR_STATUS_PI, PRAZOS, TIPOS_RECURSO, etapasEmArvore, consolidarMacros } from "../../lib/constantes";
 import { useToast } from "../../lib/Toast";
 import PainelShell from "../../components/PainelShell";
 import { CabecalhoPagina, EstadoVazio, Esqueleto, Aviso, Modal, Spinner } from "../../components/ui";
@@ -77,7 +77,7 @@ function ListaLateral({ idAtual }) {
   const progresso = (piId) => {
     const ids = idsDe(piId);
     const macros = etapas.filter((e) => ids.includes(e.pi_id) && !e.parent_etapa_id);
-    return macros.length ? Math.round(macros.reduce((s, e) => s + (e.status === "concluida" ? 100 : Number(e.percentual) || 0), 0) / macros.length) : null;
+    return avancoPonderado(etapas.filter((e) => ids.includes(e.pi_id)));
   };
   const atrasado = (piId) => { const ids = idsDe(piId); return etapas.some((e) => ids.includes(e.pi_id) && e.status !== "concluida" && (diasAte(e.data_prevista_fim) ?? 0) < 0); };
   return (
@@ -162,7 +162,7 @@ function ListaPis() {
   const progresso = (piId) => {
     const ids = idsDe(piId);
     const macros = etapas.filter((e) => ids.includes(e.pi_id) && !e.parent_etapa_id);
-    return macros.length ? Math.round(macros.reduce((s, e) => s + (e.status === "concluida" ? 100 : Number(e.percentual) || 0), 0) / macros.length) : null;
+    return avancoPonderado(etapas.filter((e) => ids.includes(e.pi_id)));
   };
   const atrasadas = (piId) => { const ids = idsDe(piId); return etapas.filter((e) => ids.includes(e.pi_id) && !e.calculada && e.status !== "concluida" && (diasAte(e.data_prevista_fim) ?? 0) < 0).length; }; // sem contar a macro junto com as subs
 
@@ -341,7 +341,7 @@ function AbaContrato({ pai, filhos, usuario }) {
   const linhas = filhos.map((f) => {
     const ets = etapas.filter((e) => e.pi_id === f.id);
     const macros = ets.filter((e) => !e.parent_etapa_id);
-    const avanco = macros.length ? macros.reduce((s, e) => s + (e.status === "concluida" ? 100 : Math.min(100, Number(e.percentual) || 0)), 0) / macros.length : 0;
+    const avanco = avancoPonderado(ets, { arredondar: false }) ?? 0;
     const atrasadas = ets.filter((e) => !e.calculada && e.status !== "concluida" && (diasAte(e.data_prevista_fim) ?? 0) < 0).length;
     const termino = ets.map((e) => e.data_prevista_fim).filter(Boolean).sort().pop();
     const doPi = itens.filter((i) => i.pi_id === f.id);
@@ -548,7 +548,7 @@ function AbaResumo({ pi, usuario, irPara, obras = null }) {
   const fin = useFinanceiroPi(pi, ids);
 
   const macros = etapas.filter((e) => !e.parent_etapa_id);
-  const avanco = macros.length ? Math.round(macros.reduce((s, e) => s + (e.status === "concluida" ? 100 : Number(e.percentual) || 0), 0) / macros.length) : 0;
+  const avanco = avancoPonderado(etapas) ?? 0;
   const abertas = etapas.filter((e) => e.status !== "concluida" && !e.calculada); // etapas de trabalho, sem repetir a macro
   const atrasadas = abertas.filter((e) => (diasAte(e.data_prevista_fim) ?? 0) < 0);
   const medicoes = etapas.filter((e) => e.status !== "concluida" && e.medicao).sort((a, b) => String(a.data_prevista_fim || "9").localeCompare(String(b.data_prevista_fim || "9")));
@@ -566,7 +566,7 @@ function AbaResumo({ pi, usuario, irPara, obras = null }) {
   // medidores: avanço, ritmo, consumo material e horas — todos animam juntos até o valor
   const material = verValores ? consumo(fin, "compra_reais") : undefined;
   const horasC = verHoras ? consumo(fin, "moi_horas") : undefined;
-  const { ritmo, planejado } = calcRitmo(macros, avanco);
+  const { ritmo, planejado } = ritmoPonderado(etapas);
   const finalizacao = etapas.map((e) => e.data_prevista_fim).filter(Boolean).sort().pop() || null;
   const diasFinal = finalizacao ? diasAte(finalizacao) : null;
   const folgaPrazo = finalizacao && pi.prazo ? Math.round((new Date(`${pi.prazo}T12:00:00`) - new Date(`${finalizacao}T12:00:00`)) / 86400000) : null;

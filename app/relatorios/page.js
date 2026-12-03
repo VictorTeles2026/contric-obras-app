@@ -15,7 +15,7 @@ import { horasDoLancamento, fmtH } from "../../lib/horas";
 import { EditorHoras } from "../../components/Editores";
 import { excluirHoras, limparRealizados } from "../../lib/exclusoes";
 import { gerarPdfRelatorio, baseNomeRelatorio } from "../../lib/pdfRdo";
-import { consolidarMacros } from "../../lib/constantes";
+import { avancoPonderado, consolidarMacros } from "../../lib/constantes";
 
 const VERDE_ESCURO = "#1B6E2D";
 const VERMELHO = "#D64545";
@@ -146,7 +146,7 @@ export default function RelatoriosPage() {
     const pct = (e) => (e.status === "concluida" ? 100 : Number(e.percentual) || 0);
     const resumoPi = {
       periodo: datas.length ? `${formatarData(datas[0])} a ${formatarData(datas[datas.length - 1])}` : null,
-      avanco: macros.length ? `${Math.round(macros.reduce((s, e) => s + pct(e), 0) / macros.length)}%` : null,
+      avanco: avancoPonderado(ets) === null ? null : `${avancoPonderado(ets)}%`,
     };
     return gerarPdfRelatorio({ pi: piVisto, secoes, lancamentos: lanc, emitidoPor: usuario?.nome, resumoPi });
   };

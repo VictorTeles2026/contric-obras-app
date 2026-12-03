@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { identificar, rotaSegura, avisoTransferComEvidencia } from "../../../lib/authServidor";
-import { consolidarMacros } from "../../../lib/constantes";
+import { avancoPonderado, consolidarMacros } from "../../../lib/constantes";
 
 export const dynamic = "force-dynamic";
 
@@ -89,7 +89,7 @@ export const GET = rotaSegura(async (req) => {
   // consolidado do contrato: avanço de cada obra e do conjunto (ponderado pelo valor de cada obra)
   const avancoDe = (o) => {
     const macros = consolidarMacros(o.etapas || []).filter((e) => !e.parent_etapa_id);
-    return macros.length ? macros.reduce((s, e) => s + (e.status === "concluida" ? 100 : Math.min(100, Number(e.percentual) || 0)), 0) / macros.length : 0;
+    return avancoPonderado(o.etapas || [], { arredondar: false }) ?? 0;
   };
   for (const pai of obras.filter((o) => o.filhos.length)) {
     const lista = obras.filter((o) => pai.filhos.includes(o.pi.id));

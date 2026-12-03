@@ -1,4 +1,5 @@
 "use client";
+import { avancoPonderado } from "../../lib/constantes";
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
@@ -168,7 +169,7 @@ export default function LiderHomePage() {
                   {pisDoCliente.map((pi) => {
                     const macros = etapas.filter((e) => e.pi_id === pi.id && !e.parent_etapa_id);
                     const concluidas = macros.filter((e) => e.status === "concluida").length;
-                    const progresso = macros.length ? Math.round((concluidas / macros.length) * 100) : 0;
+                    const progresso = avancoPonderado(etapas.filter((e) => e.pi_id === pi.id)) ?? 0;
                     const temRdo = !pisSemRdoHoje.some((p) => p.id === pi.id);
                     return (
                       <Link key={pi.id} href="/lider/cronograma" className="cartao cartao-interativo p-4 block">

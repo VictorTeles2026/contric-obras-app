@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { identificar, permissoesDe, supabaseAdmin, enviarEmail, emailCliente, urlApp, rotaSegura, avisoTransferComEvidencia } from "../../../lib/authServidor";
 import { resolverPermissoes, PERFIS_GERENCIA } from "../../../lib/permissoes";
-import { ALERTAS, PRAZOS, TIPOS_ALERTA, MODELO_EMAIL, montarEmailEquipe, datasAlertaEtapa, consolidarMacros } from "../../../lib/constantes";
+import { avancoPonderado, ALERTAS, PRAZOS, TIPOS_ALERTA, MODELO_EMAIL, montarEmailEquipe, datasAlertaEtapa, consolidarMacros } from "../../../lib/constantes";
 
 // Alertas automáticos por e-mail.
 // - Toda notificação do sininho entra numa fila (notificacoes.email_status = null). O app chama
@@ -447,7 +447,7 @@ async function fotoAvancoDiario(admin) {
   const ets = consolidarMacros(etapas);
   const media = (ids) => {
     const ms = ets.filter((e) => ids.includes(e.pi_id) && !e.parent_etapa_id);
-    return ms.length ? Math.round(ms.reduce((s, e) => s + (e.status === "concluida" ? 100 : Math.min(100, Number(e.percentual) || 0)), 0) / ms.length) : null;
+    return avancoPonderado(ets.filter((e) => ids.includes(e.pi_id)));
   };
   const foto = {};
   pis.forEach((p) => {

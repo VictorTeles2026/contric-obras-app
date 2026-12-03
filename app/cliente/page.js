@@ -6,7 +6,7 @@ import { useAuth } from "../../lib/AuthContext";
 import { supabase } from "../../lib/supabase";
 import { rotaInicialPara } from "../../lib/nav";
 import { tsLocal, formatarData, formatarDataHora, diasAte } from "../../lib/datas";
-import { STATUS_ETAPA, etapasEmArvore, consolidarMacros } from "../../lib/constantes";
+import { avancoPonderado, STATUS_ETAPA, etapasEmArvore, consolidarMacros } from "../../lib/constantes";
 import AlterarSenha from "../../components/AlterarSenha";
 import { Spinner } from "../../components/ui";
 import Icone from "../../components/Icone";
@@ -294,7 +294,7 @@ function CabecalhoObra({ obra }) {
   const comCrono = obra.acessos.linhaTempo && ets.length > 0;
   const macros = ets.filter((e) => !e.parent_etapa_id);
   const trabalho = ets.filter((e) => !e.calculada); // etapas de trabalho (sem repetir a macro)
-  const avanco = macros.length ? Math.round(macros.reduce((s, e) => s + pctEtapa(e), 0) / macros.length) : 0;
+  const avanco = avancoPonderado(ets) ?? 0;
   const concluidas = trabalho.filter((e) => e.status === "concluida").length;
   const atrasadas = trabalho.filter((e) => e.status !== "concluida" && (diasAte(e.data_prevista_fim) ?? 0) < 0).length;
   const termino = ets.map((e) => e.data_prevista_fim).filter(Boolean).sort().pop();
@@ -364,7 +364,7 @@ function LinhaTempoCliente({ etapas, pi }) {
   if (!vazio) { const s = new Date(min); s.setDate(s.getDate() + ((8 - s.getDay()) % 7)); for (let t = s.getTime(); t <= max; t += passoSem * 7 * DIA) marcas.push(t); }
   const hoje = Date.now();
   const macros = itens.filter((e) => !e.nivel);
-  const progresso = macros.length ? Math.round(macros.reduce((s, e) => s + pctEtapa(e), 0) / macros.length) : 0;
+  const progresso = avancoPonderado(etapas || []) ?? 0;
   const colunas = largo ? `minmax(0,1fr) 62px 62px 44px` : "minmax(0,1fr)";
   const ddmm = (iso) => (iso ? formatarData(iso).slice(0, 5) : "—");
 
