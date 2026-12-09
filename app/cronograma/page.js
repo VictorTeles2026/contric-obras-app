@@ -150,6 +150,10 @@ export default function CronogramaPage() {
   const etapasDoPi = useMemo(() => etapas.filter((e) => e.pi_id === (piAtual && piAtual.id)), [etapas, piAtual]);
   const macroEtapas = etapasDoPi.filter((e) => !e.parent_etapa_id).sort(porOrdem);
   const subDe = (macroId) => etapasDoPi.filter((e) => e.parent_etapa_id === macroId).sort(porOrdem);
+  // 3 níveis: 0 = macro-etapa · 1 = sub-etapa · 2 = detalhamento (dentro da sub; tem horário, sem medição)
+  const nivelEtapa = (e) => (!e?.parent_etapa_id ? 0 : etapasDoPi.find((x) => x.id === e.parent_etapa_id)?.parent_etapa_id ? 2 : 1);
+  const descendentes = (id, prof = 0) => (prof > 4 ? [] : subDe(id).flatMap((s) => [s, ...descendentes(s.id, prof + 1)]));
+  const folhasDe = (id) => descendentes(id).filter((d) => !etapasDoPi.some((x) => x.parent_etapa_id === d.id));
   const codigoPi = (id) => pis.find((p) => p.id === id)?.codigo || "?";
   const depsDe = (etapaId) => dependencias.filter((d) => d.etapa_id === etapaId).map((d) => etapas.find((e) => e.id === d.depende_de_etapa_id)).filter(Boolean)
     .map((e) => (e.pi_id !== piAtual?.id ? { ...e, nome: `${codigoPi(e.pi_id)} · ${e.nome}`, externo: true } : e));
@@ -193,11 +197,12 @@ export default function CronogramaPage() {
     const macro = etapasDoPi.find((e) => e.id === macroId);
     const base = macro?.data_prevista_inicio || todayISO();
     const irmas = subDe(macroId);
+    const detalhe = nivelEtapa(macro) === 1; // filho de sub-etapa = detalhamento
     const proximaOrdem = irmas.length ? Math.max(...irmas.map((e) => e.ordem ?? 0)) + 1 : 0;
     // a sub-etapa nova herda as equipes e os recursos definidos na macro
     const fim = addDias(base, 3);
     const { data: nova, error } = await supabase.from("etapas").insert({
-      pi_id: piAtual.id, parent_etapa_id: macroId, nome: "Nova sub-etapa", tipo: "campo", ordem: proximaOrdem,
+      pi_id: piAtual.id, parent_etapa_id: macroId, nome: detalhe ? "Novo detalhamento" : "Nova sub-etapa", tipo: "campo", ordem: proximaOrdem,
       data_prevista_inicio: base, data_prevista_fim: fim, status: "nao_iniciada", percentual: 0, areas: macro?.areas || [],
     }).select("id").single();
     if (error) { setErro(error.message); return; }
@@ -216,7 +221,7 @@ export default function CronogramaPage() {
     }
     const { error } = await supabase.from("etapas").update(patch).eq("id", id);
     if (error) {
-      setErro("alertas" in patch && /alertas/.test(error.message) ? "o banco ainda não tem os alertas de prazo — rode o script cronograma-alertas.sql no Supabase." : traduzirErro(error.message));
+      setErro("alertas" in patch && /alertas/.test(error.message) ? "o banco ainda não tem os alertas de prazo — rode o script cronograma-alertas.sql no Supabase." : /hora_(inicio|fim)/.test(error.message) ? "o banco ainda não tem o horário do detalhamento — rode o script cronograma-detalhamento.sql no Supabase." : traduzirErro(error.message));
       avisar(`Não foi possível salvar: ${error.message}`, "erro", 6000);
       return false;
     }
@@ -281,11 +286,16 @@ export default function CronogramaPage() {
     const drag = etapasDoPi.find((e) => e.id === dragId);
     const alvo = etapasDoPi.find((e) => e.id === targetId);
     if (!drag || !alvo) return;
-    if (posicao === "dentro" && alvo.parent_etapa_id) posicao = "depois"; // sub não tem sub-etapas
+    if (posicao === "dentro" && nivelEtapa(alvo) >= 2) posicao = "depois"; // detalhamento não tem filhos
     const novoPai = posicao === "dentro" ? alvo.id : alvo.parent_etapa_id || null;
-    if (novoPai === dragId) return; // macro dentro dela mesma
+    if (novoPai === dragId || descendentes(dragId).some((d) => d.id === novoPai)) return; // dentro dela mesma
     const filhas = etapasDoPi.filter((e) => e.parent_etapa_id === dragId).sort(porOrdem);
     const sobeJunto = novoPai ? filhas : []; // macro virando sub: as subs dela vêm junto, no mesmo nível
+    // limite de 3 níveis (macro › sub › detalhamento)
+    const nivelNovo = novoPai ? nivelEtapa(etapasDoPi.find((e) => e.id === novoPai)) + 1 : 0;
+    const altura = (id) => { const f = subDe(id); return f.length ? 1 + Math.max(...f.map((x) => altura(x.id))) : 0; };
+    const alturaFinal = sobeJunto.length ? Math.max(0, ...sobeJunto.map((f) => altura(f.id))) : altura(dragId);
+    if (nivelNovo + alturaFinal > 2) { setErro("O cronograma tem no máximo 3 níveis (macro-etapa › sub-etapa › detalhamento). Mova antes os itens de dentro."); return; }
     const fora = new Set([dragId, ...sobeJunto.map((f) => f.id)]);
     const irmas = etapasDoPi.filter((e) => (e.parent_etapa_id || null) === novoPai && !fora.has(e.id)).sort(porOrdem);
     let idx = posicao === "dentro" ? irmas.length : irmas.findIndex((e) => e.id === alvo.id) + (posicao === "depois" ? 1 : 0);
@@ -320,8 +330,8 @@ export default function CronogramaPage() {
     const novas = tirar ? atuais.filter((a) => a !== area) : [...atuais, area];
     const { error } = await supabase.from("etapas").update({ areas: novas }).eq("id", etapa.id);
     if (error) { setErro(error.message); return; }
-    if (!etapa.parent_etapa_id) {
-      for (const s of subDe(etapa.id)) {
+    {
+      for (const s of descendentes(etapa.id)) {
         const as = s.areas || [];
         if (tirar === as.includes(area)) {
           await supabase.from("etapas").update({ areas: tirar ? as.filter((a) => a !== area) : [...as, area] }).eq("id", s.id);
@@ -332,7 +342,7 @@ export default function CronogramaPage() {
   };
   // recursos marcados na macro = os que estão alocados em TODAS as sub-etapas dela
   const recursosDaMacro = (macroId) => {
-    const subs = subDe(macroId);
+    const subs = folhasDe(macroId);
     return recursos.filter((r) => subs.length && subs.every((s) => alocacoesRecurso.some((a) => a.etapa_id === s.id && a.recurso_id === r.id))).map((r) => r.id);
   };
 
@@ -340,7 +350,7 @@ export default function CronogramaPage() {
   const toggleRecursoNaEtapa = async (etapa, recursoId) => {
     // MACRO com sub-etapas: aloca o recurso em cada sub (com o período dela) ou tira de todas.
     // A macro em si não recebe alocação, para o recurso não contar em dobro na utilização.
-    const subs = etapa.parent_etapa_id ? [] : subDe(etapa.id);
+    const subs = folhasDe(etapa.id); // macro ou sub com filhos: aloca nas atividades de ponta
     if (subs.length) {
       const emTodas = recursosDaMacro(etapa.id).includes(recursoId);
       if (emTodas) {
@@ -616,14 +626,38 @@ export default function CronogramaPage() {
                   />
                   <SubEtapasDropzone macroId={macro.id} editavel={editavel} onDropTornarSub={tornarSubDe}>
                     {subDe(macro.id).map((sub) => (
+                      <div key={sub.id} className="flex flex-col">
                       <EtapaRow
-                        key={sub.id} etapa={sub} editavel={editavel} onChange={atualizarEtapa} onDelete={excluirEtapa}
+                        etapa={sub} editavel={editavel} onChange={atualizarEtapa} onDelete={excluirEtapa}
                         deps={depsDe(sub.id)} libera={liberaDe(sub.id)} onDepExterna={() => setDepExterna(sub)} onRemoverDep={(origemId) => removerDependencia(origemId, sub.id)}
                         anchorRef={(el) => { anchorRefs.current[sub.id] = el; }}
                         onCreateDependency={criarDependencia} dragOverId={dragOverId} setDragOverId={setDragOverId}
                         onReordenar={reordenarEtapa} dragOverRowId={dragOverRowId} setDragOverRowId={setDragOverRowId}
-                        onToggleArea={toggleArea} recursos={recursos} alocs={alocsDaEtapa(sub.id)} onToggleRecurso={toggleRecursoNaEtapa}
+                        onToggleArea={toggleArea} recursos={recursos} onToggleRecurso={toggleRecursoNaEtapa}
+                        alocs={subDe(sub.id).length ? recursosDaMacro(sub.id).map((rid) => ({ recurso_id: rid, etapa_id: sub.id })) : alocsDaEtapa(sub.id)}
+                        subs={subDe(sub.id)} nivel={1}
                       />
+                      {(subDe(sub.id).length > 0 || editavel) && (
+                        <SubEtapasDropzone macroId={sub.id} editavel={editavel} onDropTornarSub={tornarSubDe} rotulo="solte para virar detalhamento aqui">
+                          {subDe(sub.id).map((det) => (
+                            <EtapaRow
+                              key={det.id} etapa={det} editavel={editavel} onChange={atualizarEtapa} onDelete={excluirEtapa} nivel={2}
+                              deps={depsDe(det.id)} libera={liberaDe(det.id)} onDepExterna={() => setDepExterna(det)} onRemoverDep={(origemId) => removerDependencia(origemId, det.id)}
+                              anchorRef={(el) => { anchorRefs.current[det.id] = el; }}
+                              onCreateDependency={criarDependencia} dragOverId={dragOverId} setDragOverId={setDragOverId}
+                              onReordenar={reordenarEtapa} dragOverRowId={dragOverRowId} setDragOverRowId={setDragOverRowId}
+                              onToggleArea={toggleArea} recursos={recursos} alocs={alocsDaEtapa(det.id)} onToggleRecurso={toggleRecursoNaEtapa}
+                            />
+                          ))}
+                          {editavel && (
+                            <button onClick={() => addSubEtapa(sub.id)}
+                              className="self-start text-[11px] text-muteddim hover:text-cyan hover:border-cyan hover:bg-cyan/5 border border-dashed border-line rounded-full px-2.5 py-1 transition-colors">
+                              + detalhamento em “{sub.nome}”
+                            </button>
+                          )}
+                        </SubEtapasDropzone>
+                      )}
+                      </div>
                     ))}
                     {editavel && (
                       <button onClick={() => addSubEtapa(macro.id)}
@@ -645,7 +679,7 @@ export default function CronogramaPage() {
 
 const LIMITE_NOME_ETAPA = 70;
 
-function SubEtapasDropzone({ macroId, editavel, onDropTornarSub, children }) {
+function SubEtapasDropzone({ macroId, editavel, onDropTornarSub, children, rotulo = "solte para virar sub-etapa aqui" }) {
   const [emCima, setEmCima] = useState(false);
   // o destaque some ao terminar qualquer arraste (mesmo se o drop foi numa linha dentro da área)
   useEffect(() => {
@@ -655,19 +689,19 @@ function SubEtapasDropzone({ macroId, editavel, onDropTornarSub, children }) {
   }, []);
   return (
     <div
-      onDragOver={(e) => { if (editavel && e.dataTransfer.types.includes("text/x-reorder-etapa")) { e.preventDefault(); setEmCima(true); } }}
+      onDragOver={(e) => { if (editavel && e.dataTransfer.types.includes("text/x-reorder-etapa")) { e.preventDefault(); e.stopPropagation(); setEmCima(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setEmCima(false); }}
       onDragEnd={() => setEmCima(false)}
       onDrop={(e) => {
         if (!editavel || !e.dataTransfer.types.includes("text/x-reorder-etapa")) return;
-        e.preventDefault(); setEmCima(false);
+        e.preventDefault(); e.stopPropagation(); setEmCima(false);
         const dragId = e.dataTransfer.getData("text/x-reorder-etapa");
         if (dragId && dragId !== macroId) onDropTornarSub(dragId, macroId);
       }}
       className={`ml-5 border-l-2 pl-2 mt-1 flex flex-col gap-1 rounded-r-lg ${emCima ? "border-cyan bg-cyan/5" : "border-line"}`}
     >
       {children}
-      {emCima && <div className="text-xs text-cyan font-semibold py-1">solte para virar sub-etapa aqui</div>}
+      {emCima && <div className="text-xs text-cyan font-semibold py-1">{rotulo}</div>}
     </div>
   );
 }
@@ -799,7 +833,7 @@ function PainelAlertasEtapa({ etapa, editavel, alocs, recursos, onSalvar }) {
 }
 const isoParaBR = (iso) => iso.slice(0, 10).split("-").reverse().join("/");
 
-function EtapaRow({ subs = [], etapa, editavel, onChange, onDelete, deps, libera = [], onDepExterna, onRemoverDep, anchorRef, onCreateDependency, dragOverId, setDragOverId, onReordenar, dragOverRowId, setDragOverRowId, onToggleArea, recursos, alocs, onToggleRecurso }) {
+function EtapaRow({ nivel = 0, subs = [], etapa, editavel, onChange, onDelete, deps, libera = [], onDepExterna, onRemoverDep, anchorRef, onCreateDependency, dragOverId, setDragOverId, onReordenar, dragOverRowId, setDragOverRowId, onToggleArea, recursos, alocs, onToggleRecurso }) {
   const [confirmarExclusao, setConfirmarExclusao] = useState(false);
   const [equipeAberta, setEquipeAberta] = useState(false);
   const [alocAberta, setAlocAberta] = useState(false);
@@ -811,7 +845,7 @@ function EtapaRow({ subs = [], etapa, editavel, onChange, onDelete, deps, libera
   const posicaoDoMouse = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     const y = (e.clientY - r.top) / r.height;
-    if (!etapa.parent_etapa_id && y > 0.3 && y < 0.7) return "dentro";
+    if (nivel < 2 && y > 0.3 && y < 0.7) return "dentro";
     return y < 0.5 ? "antes" : "depois";
   };
   const depsComSobreposicao = deps.filter((d) => d.data_prevista_fim && etapa.data_prevista_inicio && d.data_prevista_fim > etapa.data_prevista_inicio);
@@ -860,7 +894,7 @@ function EtapaRow({ subs = [], etapa, editavel, onChange, onDelete, deps, libera
         setDragOverRowId(null);
         if (origemId && origemId !== etapa.id && editavel) onReordenar(origemId, etapa.id, pos);
       }}
-      className={`flex flex-wrap items-center gap-2 p-2.5 rounded-xl relative border border-l-4 transition-colors ${posDrop === "dentro" ? "bg-cyan/10 outline outline-2 outline-cyan" : "bg-white hover:shadow-sm"} ${etapa.parent_etapa_id ? "border-line/70" : "border-line"}`}
+      className={`flex flex-wrap items-center gap-2 p-2.5 rounded-xl relative border border-l-4 transition-colors ${posDrop === "dentro" ? "bg-cyan/10 outline outline-2 outline-cyan" : "bg-white hover:shadow-sm"} ${nivel === 2 ? "border-line/60 !p-2 bg-panel/40" : etapa.parent_etapa_id ? "border-line/70" : "border-line"}`}
       style={{ borderLeftColor: corStatus }}
     >
       {/* indicador de onde a etapa vai cair */}
@@ -870,7 +904,7 @@ function EtapaRow({ subs = [], etapa, editavel, onChange, onDelete, deps, libera
         </div>
       )}
       {posDrop === "dentro" && (
-        <span className="absolute right-2 -top-2.5 z-10 text-[11px] font-semibold bg-cyan text-white rounded-full px-2 py-0.5 pointer-events-none">virar sub-etapa</span>
+        <span className="absolute right-2 -top-2.5 z-10 text-[11px] font-semibold bg-cyan text-white rounded-full px-2 py-0.5 pointer-events-none">{nivel === 1 ? "virar detalhamento" : "virar sub-etapa"}</span>
       )}
       {editavel && (
         <div draggable onDragStart={(e) => { e.dataTransfer.setData("text/x-reorder-etapa", etapa.id); e.dataTransfer.effectAllowed = "move"; }}
@@ -896,7 +930,7 @@ function EtapaRow({ subs = [], etapa, editavel, onChange, onDelete, deps, libera
       {/* nome limitado a 70 caracteres (cabe completo no PDF, no Excel e no Cronograma) */}
       <div className="relative flex-1 min-w-[160px]">
         <input value={nomeLocal} maxLength={LIMITE_NOME_ETAPA} disabled={!editavel} onChange={(e) => setNomeLocal(e.target.value.slice(0, LIMITE_NOME_ETAPA))} {...eventosNome} aria-label="Nome da etapa"
-          title={nomeLocal} className={`input !py-1.5 w-full pr-12 font-head font-semibold disabled:!bg-transparent disabled:!border-transparent disabled:!text-textmain ${etapa.parent_etapa_id ? "!font-medium" : ""} ${String(nomeLocal).length > LIMITE_NOME_ETAPA ? "!border-amber" : ""}`} />
+          title={nomeLocal} className={`input !py-1.5 w-full pr-12 font-head font-semibold disabled:!bg-transparent disabled:!border-transparent disabled:!text-textmain ${nivel === 2 ? "!font-normal !text-sm" : etapa.parent_etapa_id ? "!font-medium" : ""} ${String(nomeLocal).length > LIMITE_NOME_ETAPA ? "!border-amber" : ""}`} />
         {editavel && String(nomeLocal).length >= LIMITE_NOME_ETAPA - 15 && (
           <span className={`absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono pointer-events-none ${String(nomeLocal).length >= LIMITE_NOME_ETAPA ? "text-amber font-bold" : "text-muteddim"}`}>
             {String(nomeLocal).length}/{LIMITE_NOME_ETAPA}
@@ -909,13 +943,23 @@ function EtapaRow({ subs = [], etapa, editavel, onChange, onDelete, deps, libera
 
       <div className="flex flex-col gap-0.5">
         <div className="flex gap-1">
-          <input type="date" min="2000-01-01" max="2100-12-31" value={calculada ? etapa.data_prevista_inicio || "" : inicioLocal} disabled={!editavel || calculada} aria-label="Início previsto" title={calculada ? "Calculado pelas sub-etapas" : undefined}
+          <input type="date" min="2000-01-01" max="2100-12-31" value={calculada ? etapa.data_prevista_inicio || "" : inicioLocal} disabled={!editavel || calculada} aria-label="Início previsto" title={calculada ? "Calculado pelos itens de dentro" : undefined}
             onChange={(e) => setInicioLocal(e.target.value)}
             className={`input !w-auto !py-1.5 !px-2 !text-xs ${dataRuim(inicioLocal) ? "!border-red" : ""}`} />
           <input type="date" min="2000-01-01" max="2100-12-31" value={calculada ? etapa.data_prevista_fim || "" : fimLocal} disabled={!editavel || calculada} aria-label="Término previsto" title={calculada ? "Calculado pelas sub-etapas" : undefined}
             onChange={(e) => setFimLocal(e.target.value)}
             className={`input !w-auto !py-1.5 !px-2 !text-xs ${datasInvertidas || dataRuim(fimLocal) ? "!border-red" : ""}`} />
         </div>
+        {nivel === 2 && (
+          <div className="flex gap-1 items-center" title="Horário de início e de finalização do detalhamento">
+            <input type="time" value={String(etapa.hora_inicio || "").slice(0, 5)} disabled={!editavel} aria-label="Hora de início"
+              onChange={(e) => onChange(etapa.id, { hora_inicio: e.target.value || null })} className="input !w-auto !py-1 !px-2 !text-xs" />
+            <span className="text-[11px] text-muteddim">às</span>
+            <input type="time" value={String(etapa.hora_fim || "").slice(0, 5)} disabled={!editavel} aria-label="Hora de finalização"
+              onChange={(e) => onChange(etapa.id, { hora_fim: e.target.value || null })}
+              className={`input !w-auto !py-1 !px-2 !text-xs ${etapa.hora_inicio && etapa.hora_fim && etapa.data_prevista_inicio === etapa.data_prevista_fim && String(etapa.hora_fim) < String(etapa.hora_inicio) ? "!border-red" : ""}`} />
+          </div>
+        )}
         {(dataRuim(inicioLocal) || dataRuim(fimLocal)) && <div className="text-[11px] text-red">⚠ ano inválido — não foi salvo (use 2000 a 2100)</div>}
         {etapa.datasInvalidas && <div className="text-[11px] text-red" title={Object.values(etapa.datasInvalidas).join(", ")}>⚠ havia uma data inválida salva ({Object.values(etapa.datasInvalidas).join(", ")}) — digite a data de novo</div>}
         {calculada ? <SomaDiasSubs subs={subs} /> : <ResumoDiasPeriodo dataInicio={inicioLocal} dataFim={fimLocal} />}
@@ -927,7 +971,7 @@ function EtapaRow({ subs = [], etapa, editavel, onChange, onDelete, deps, libera
         className="input !w-auto !py-1.5 !px-2 !text-xs font-semibold" style={{ color: corStatus }}>
         {STATUS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
-      {calculada && <span className="selo bg-navy text-white" title="Datas, status e % calculados a partir das sub-etapas">Σ {etapa.percentual || 0}% · pelas sub-etapas</span>}
+      {calculada && <span className="selo bg-navy text-white" title="Datas, status e % calculados a partir das sub-etapas">Σ {etapa.percentual || 0}% · {nivel === 1 ? "pelos detalhamentos" : "pelas sub-etapas"}</span>}
       {!calculada && etapa.status === "em_andamento" && (
         <div className="relative">
           <input type="number" min="0" max="100" value={percLocal} disabled={!editavel} aria-label="Percentual concluído"
@@ -982,7 +1026,7 @@ function EtapaRow({ subs = [], etapa, editavel, onChange, onDelete, deps, libera
         </PainelSuspenso>
       </div>
 
-      <div className="flex items-center gap-1.5">
+      {nivel < 2 && <div className="flex items-center gap-1.5">
         <label className={`flex items-center gap-1.5 text-xs cursor-pointer whitespace-nowrap px-2 py-1.5 rounded-lg border ${etapa.medicao ? "border-[#8E5CD9]/40 text-[#8E5CD9] bg-[#8E5CD9]/5" : "border-line text-muted bg-white"}`}>
           <input type="checkbox" className="accent-[#8E5CD9]" checked={!!etapa.medicao} disabled={!editavel} onChange={(e) => onChange(etapa.id, { medicao: e.target.checked })} />
           Medição
@@ -997,7 +1041,7 @@ function EtapaRow({ subs = [], etapa, editavel, onChange, onDelete, deps, libera
               className="input !w-28 !py-1.5 !px-2 !text-xs" title="Valor medido (R$)" />
           </>
         )}
-      </div>
+      </div>}
 
       {(deps.length > 0 || libera.length > 0 || editavel) && (
         <div className="flex flex-wrap gap-1 w-full sm:w-auto items-center">

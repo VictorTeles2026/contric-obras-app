@@ -276,7 +276,10 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
     const macros = doPi.filter((e) => !e.parent_etapa_id).sort(porOrdem);
     return macros.flatMap((m) => [
       { ...m, nivel: 0 },
-      ...doPi.filter((e) => e.parent_etapa_id === m.id).sort(porOrdem).map((s) => ({ ...s, nivel: 1 })),
+      ...doPi.filter((e) => e.parent_etapa_id === m.id).sort(porOrdem).flatMap((s) => [
+        { ...s, nivel: 1 },
+        ...doPi.filter((d) => d.parent_etapa_id === s.id).sort(porOrdem).map((d) => ({ ...d, nivel: 2 })),
+      ]),
     ]);
   };
 
@@ -691,11 +694,11 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                       const pessoas = pessoasDaEtapa(e);
                       return (
                         <div key={e.id} className="flex items-stretch border-b border-line/60">
-                          <div className={`shrink-0 sticky left-0 bg-white z-10 grid gap-2 items-center border-r border-line py-1.5 ${e.nivel ? "pl-7 pr-3" : "px-3"}`}
+                          <div className={`shrink-0 sticky left-0 bg-white z-10 grid gap-2 items-center border-r border-line py-1.5 ${e.nivel === 2 ? "pl-11 pr-3" : e.nivel ? "pl-7 pr-3" : "px-3"}`}
                             style={{ width: LW, gridTemplateColumns: COLUNAS }}>
                             {/* nome completo: quebra em mais linhas e a linha da etapa cresce (antes cortava com "...") */}
                             <span className={`min-w-0 break-words leading-snug ${e.nivel ? "text-xs text-muted" : "text-sm font-medium"}`} title={e.nome}>
-                              {e.nivel ? "· " : ""}{e.nome}
+                              {e.nivel === 2 ? "·· " : e.nivel ? "· " : ""}{e.nome}{e.nivel === 2 && (e.hora_inicio || e.hora_fim) ? ` (${String(e.hora_inicio || "?").slice(0, 5)}–${String(e.hora_fim || "?").slice(0, 5)})` : ""}
                               {datasAlertaEtapa(e).length > 0 && (
                                 <span className="inline-flex items-center justify-center w-4 h-4 ml-1 -mt-0.5 align-middle rounded-full text-white" style={{ background: COR_SINO }} title="Etapa com alertas de prazo">
                                   <Icone nome="sino" className="w-2.5 h-2.5" />
