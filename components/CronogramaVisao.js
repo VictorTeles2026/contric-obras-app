@@ -588,18 +588,17 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
               // parada / disponibilidade do cliente (pis.periodos_cliente; obra herda os do PI Pai): faixas transparentes
               const periodosCliente = (piId) => {
                 const p = pis.find((x) => x.id === piId), pai = p?.pi_pai_id ? pis.find((x) => x.id === p.pi_pai_id) : null;
-                return [...(Array.isArray(p?.periodos_cliente) ? p.periodos_cliente : []), ...(Array.isArray(pai?.periodos_cliente) ? pai.periodos_cliente : [])].filter((x) => x?.inicio && x?.fim);
+                return [...(Array.isArray(p?.periodos_cliente) ? p.periodos_cliente : []), ...(Array.isArray(pai?.periodos_cliente) ? pai.periodos_cliente : [])].filter((x, k, arr) => x?.inicio && x?.fim && x.tipo !== "disponibilidade" && arr.findIndex((y) => y?.inicio === x.inicio && y?.fim === x.fim) === k);
               };
               const faixas = (piId) => periodosCliente(piId).map((x, k) => {
                 const ini = tsLocal(x.inicio), fim = tsLocal(x.fim);
                 if (ini === null || fim === null) return null;
                 const left = Math.max(0, ((ini - escala.min) / span) * largura), right = Math.min(largura, ((fim + 86400000 - escala.min) / span) * largura);
                 if (right <= 0 || left >= largura || right <= left) return null;
-                const parada = x.tipo !== "disponibilidade";
-                const cor = parada ? "21,101,52" : "134,214,148";
+                const cor = "21,128,61";
                 return <div key={`f${k}`} className="absolute top-0 bottom-0 pointer-events-auto" style={{ left, width: right - left, zIndex: 0,
                   background: `repeating-linear-gradient(135deg, rgba(${cor},.16) 0 6px, rgba(${cor},.08) 6px 12px)`, borderLeft: `1px solid rgba(${cor},.45)`, borderRight: `1px solid rgba(${cor},.45)` }}
-                  title={`${parada ? "Parada do cliente" : "Disponibilidade do cliente"}: ${formatarDataIso(x.inicio)} → ${formatarDataIso(x.fim)}${x.descricao ? ` · ${x.descricao}` : ""}`} />;
+                  title={`Parada / shutdown do cliente: ${formatarDataIso(x.inicio)} → ${formatarDataIso(x.fim)}${x.descricao ? ` · ${x.descricao}` : ""}`} />;
               });
               const renderPi = (pi, recuo = false) => {
                 const itens = itensOrdenados(pi.id);

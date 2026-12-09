@@ -156,7 +156,7 @@ export default function CronogramaPage() {
   // etapas de OUTROS PIs que dependem desta (esta libera aquelas)
   const liberaDe = (etapaId) => dependencias.filter((d) => d.depende_de_etapa_id === etapaId).map((d) => etapas.find((e) => e.id === d.etapa_id))
     .filter((e) => e && e.pi_id !== piAtual?.id).map((e) => ({ ...e, nome: `${codigoPi(e.pi_id)} · ${e.nome}` }));
-  const [periodosAberto, setPeriodosAberto] = useState(false); // parada/disponibilidade do cliente
+  const [periodosAberto, setPeriodosAberto] = useState(false); // parada/shutdown do cliente
   const [depExterna, setDepExterna] = useState(null); // etapa (deste PI) que vai depender de uma etapa de outro PI
   const alocsDaEtapa = (etapaId) => alocacoesRecurso.filter((a) => a.etapa_id === etapaId);
 
@@ -458,8 +458,8 @@ export default function CronogramaPage() {
             </button>
           )}
           {editavel && piAtual && (
-            <button onClick={() => setPeriodosAberto(true)} className="btn btn-contorno btn-sm !py-2" title="Períodos de parada ou de disponibilidade do cliente (marcados no cronograma)">
-              <Icone nome="calendario" className="w-4 h-4" /> Parada / disponibilidade{(piAtual.periodos_cliente || []).length ? ` (${piAtual.periodos_cliente.length})` : ""}
+            <button onClick={() => setPeriodosAberto(true)} className="btn btn-contorno btn-sm !py-2" title="Períodos de parada/shutdown do cliente (marcados no cronograma)">
+              <Icone nome="calendario" className="w-4 h-4" /> Parada / shutdown{(piAtual.periodos_cliente || []).length ? ` (${piAtual.periodos_cliente.length})` : ""}
             </button>
           )}
           {editavel && (
@@ -1358,46 +1358,67 @@ function ModalDepExterna({ destino, piAtual, pis, etapas, jaTem = [], onFechar, 
     </Modal>
   );
 }
-// Períodos do cliente no PI (pis.periodos_cliente): parada (cliente indisponível) ou disponibilidade
-// (janela liberada para a obra). Aparecem em transparência sobre o cronograma.
-const TIPOS_PERIODO = { parada: "Parada do cliente (indisponível)", disponibilidade: "Disponibilidade do cliente (liberado)" };
+// Parada/shutdown do cliente no PI (pis.periodos_cliente). Aparece em verde transparente no cronograma.
 function ModalPeriodosCliente({ pi, usuario, onFechar, onSalvo }) {
   const { avisar } = useToast();
   const [lista, setLista] = useState(() => (Array.isArray(pi.periodos_cliente) ? pi.periodos_cliente : []).map((p) => ({ ...p })));
   const [salvando, setSalvando] = useState(false);
+  const [todos, setTodos] = useState(false); // aplicar em todos os PIs do mesmo cliente
+  const [modo, setModo] = useState("incluir"); // incluir (soma às paradas de cada PI) | substituir
   const mudar = (i, campo, v) => setLista((p) => p.map((x, k) => (k === i ? { ...x, [campo]: v } : x)));
   const invalido = lista.some((p) => !p.inicio || !p.fim || p.fim < p.inicio || !dataPlausivel(p.inicio) || !dataPlausivel(p.fim));
   const salvar = async () => {
     setSalvando(true);
-    const valor = lista.map((p) => ({ tipo: p.tipo || "parada", inicio: p.inicio, fim: p.fim, descricao: (p.descricao || "").trim() })).sort((a, b) => a.inicio.localeCompare(b.inicio));
-    const { error, colunasIgnoradas } = await gravarTolerante({ periodos_cliente: valor }, (d) => supabase.from("pis").update(d).eq("id", pi.id));
+    const valor = lista.map((p) => ({ tipo: "parada", inicio: p.inicio, fim: p.fim, descricao: (p.descricao || "").trim() })).sort((a, b) => a.inicio.localeCompare(b.inicio));
+    let error = null, colunasIgnoradas = null, qtd = 1;
+    if (!todos || !pi.cliente) {
+      ({ error, colunasIgnoradas } = await gravarTolerante({ periodos_cliente: valor }, (d) => supabase.from("pis").update(d).eq("id", pi.id)));
+    } else {
+      const { data: alvos, error: e1 } = await supabase.from("pis").select("id, periodos_cliente").eq("cliente", pi.cliente);
+      error = e1; qtd = (alvos || []).length;
+      for (const a of alvos || []) {
+        if (error) break;
+        let nova = valor;
+        if (modo === "incluir" && a.id !== pi.id) {
+          const atuais = (Array.isArray(a.periodos_cliente) ? a.periodos_cliente : []).filter((x) => x?.tipo !== "disponibilidade");
+          nova = [...atuais, ...valor.filter((v) => !atuais.some((x) => x.inicio === v.inicio && x.fim === v.fim))].sort((x, y) => (x.inicio || "").localeCompare(y.inicio || ""));
+        }
+        const r = await gravarTolerante({ periodos_cliente: nova }, (d) => supabase.from("pis").update(d).eq("id", a.id));
+        error = r.error; colunasIgnoradas = r.colunasIgnoradas;
+      }
+    }
     setSalvando(false);
     if (error) { avisar(`Não foi possível salvar: ${error.message}`, "erro", 7000); return; }
     if (colunasIgnoradas?.includes("periodos_cliente")) { avisar("Rode o script periodos-cliente.sql no Supabase para gravar os períodos.", "erro", 9000); return; }
-    registrarLog(usuario, "Alterou períodos do cliente", `${pi.codigo} — ${valor.map((p) => `${p.tipo === "parada" ? "parada" : "disponível"} ${p.inicio}→${p.fim}`).join("; ") || "nenhum"}`);
-    avisar("Períodos salvos.");
+    registrarLog(usuario, "Alterou parada/shutdown do cliente", `${todos ? `${modo} em ${qtd} PIs de ${pi.cliente}` : pi.codigo} — ${valor.map((p) => `${p.inicio}→${p.fim}`).join("; ") || "nenhum"}`);
+    avisar(todos ? `Parada/shutdown ${modo === "incluir" ? "incluída" : "substituída"} em ${qtd} PIs de ${pi.cliente}.` : "Parada/shutdown salva.");
     onSalvo?.(); onFechar();
   };
   return (
-    <Modal titulo={`Parada / disponibilidade do cliente — ${pi.codigo}`} onFechar={onFechar} largura="max-w-2xl"
+    <Modal titulo={`Parada / shutdown do cliente — ${pi.codigo}`} onFechar={onFechar} largura="max-w-2xl"
       rodape={<>
         <button onClick={onFechar} className="btn btn-fantasma">Cancelar</button>
         <button onClick={salvar} disabled={invalido || salvando} className="btn btn-primario">{salvando ? <><Spinner /> Salvando...</> : "Salvar"}</button>
       </>}>
       <div className="flex flex-col gap-2">
-        <div className="text-sm text-muted">Períodos em que o cliente para a planta ou libera a área. Ficam marcados em transparência no cronograma (vermelho: parada · verde: disponibilidade). Nas obras de um contrato, os períodos do PI Pai também aparecem.</div>
+        <div className="text-sm text-muted">Períodos de parada/shutdown do cliente. Ficam marcados em verde transparente no cronograma. Marque abaixo para aplicar em todos os PIs do mesmo cliente. Nas obras de um contrato, as paradas do PI Pai também aparecem.</div>
         {lista.map((p, i) => (
-          <div key={i} className="grid grid-cols-2 md:grid-cols-[1.4fr_1fr_1fr_1.6fr_auto] gap-2 items-end rounded-xl border border-line p-2.5">
-            <Campo rotulo="Tipo"><select value={p.tipo || "parada"} onChange={(e) => mudar(i, "tipo", e.target.value)} className="input">
-              {Object.entries(TIPOS_PERIODO).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Campo>
+          <div key={i} className="grid grid-cols-2 md:grid-cols-[1fr_1fr_1.8fr_auto] gap-2 items-end rounded-xl border border-line p-2.5">
             <Campo rotulo="Início"><input type="date" value={p.inicio || ""} onChange={(e) => mudar(i, "inicio", e.target.value)} className="input" /></Campo>
             <Campo rotulo="Fim"><input type="date" value={p.fim || ""} onChange={(e) => mudar(i, "fim", e.target.value)} className="input" /></Campo>
-            <Campo rotulo="Descrição (opcional)"><input value={p.descricao || ""} onChange={(e) => mudar(i, "descricao", e.target.value)} className="input" placeholder="Ex: parada anual da linha 3" /></Campo>
+            <Campo rotulo="Descrição (opcional)"><input value={p.descricao || ""} onChange={(e) => mudar(i, "descricao", e.target.value)} className="input" placeholder="Ex: shutdown anual da linha 3" /></Campo>
             <button onClick={() => setLista((x) => x.filter((_, k) => k !== i))} className="btn btn-fantasma text-red !py-2" aria-label="Remover período">✕</button>
             {p.inicio && p.fim && p.fim < p.inicio && <div className="col-span-full text-xs text-red">O fim precisa ser depois do início.</div>}
           </div>
         ))}
         {!lista.length && <div className="text-sm text-muteddim py-2">Nenhum período cadastrado.</div>}
+        {pi.cliente && <div className="rounded-xl border border-line p-2.5 flex flex-col gap-1.5 text-sm">
+          <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={todos} onChange={(e) => setTodos(e.target.checked)} /> Aplicar em todos os PIs do cliente "{pi.cliente}"</label>
+          {todos && <div className="flex flex-col gap-1 pl-6">
+            <label className="flex items-center gap-2"><input type="radio" name="modoParada" checked={modo === "incluir"} onChange={() => setModo("incluir")} /> Incluir: soma estas paradas às que cada PI já tem</label>
+            <label className="flex items-center gap-2"><input type="radio" name="modoParada" checked={modo === "substituir"} onChange={() => setModo("substituir")} /> Substituir: todos os PIs do cliente ficam exatamente com esta lista</label>
+          </div>}
+        </div>}
         <button onClick={() => setLista((x) => [...x, { tipo: "parada", inicio: "", fim: "", descricao: "" }])} className="btn btn-contorno btn-sm self-start">+ Adicionar período</button>
       </div>
     </Modal>
