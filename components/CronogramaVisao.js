@@ -585,6 +585,22 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
               </div>
 
               {(() => {
+              // parada / disponibilidade do cliente (pis.periodos_cliente; obra herda os do PI Pai): faixas transparentes
+              const periodosCliente = (piId) => {
+                const p = pis.find((x) => x.id === piId), pai = p?.pi_pai_id ? pis.find((x) => x.id === p.pi_pai_id) : null;
+                return [...(Array.isArray(p?.periodos_cliente) ? p.periodos_cliente : []), ...(Array.isArray(pai?.periodos_cliente) ? pai.periodos_cliente : [])].filter((x) => x?.inicio && x?.fim);
+              };
+              const faixas = (piId) => periodosCliente(piId).map((x, k) => {
+                const ini = tsLocal(x.inicio), fim = tsLocal(x.fim);
+                if (ini === null || fim === null) return null;
+                const left = Math.max(0, ((ini - escala.min) / span) * largura), right = Math.min(largura, ((fim + 86400000 - escala.min) / span) * largura);
+                if (right <= 0 || left >= largura || right <= left) return null;
+                const parada = x.tipo !== "disponibilidade";
+                const cor = parada ? "21,101,52" : "134,214,148";
+                return <div key={`f${k}`} className="absolute top-0 bottom-0 pointer-events-auto" style={{ left, width: right - left, zIndex: 0,
+                  background: `repeating-linear-gradient(135deg, rgba(${cor},.16) 0 6px, rgba(${cor},.08) 6px 12px)`, borderLeft: `1px solid rgba(${cor},.45)`, borderRight: `1px solid rgba(${cor},.45)` }}
+                  title={`${parada ? "Parada do cliente" : "Disponibilidade do cliente"}: ${formatarDataIso(x.inicio)} → ${formatarDataIso(x.fim)}${x.descricao ? ` · ${x.descricao}` : ""}`} />;
+              });
               const renderPi = (pi, recuo = false) => {
                 const itens = itensOrdenados(pi.id);
                 const nivel = nivelDe(pi.id);
@@ -633,6 +649,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                     <div className="flex border-b border-line/60">
                       <div className="shrink-0 sticky left-0 bg-white z-10 px-3 py-2 text-xs text-muted border-r border-line" style={{ width: LW }}>Período total do PI</div>
                       <div className="relative h-8" style={{ width: largura }}>
+                        {faixas(pi.id)}
                         <div className="absolute top-0 bottom-0" style={{ left: hojeX, width: 1, background: "#D64545", opacity: 0.5 }} />
                         {periodo && (() => {
                           const left = ((periodo.inicio - escala.min) / span) * largura;
@@ -700,6 +717,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                             {!compacto && <span className="font-mono text-[11px] text-muted tabular-nums whitespace-nowrap">{ddmm(e.data_prevista_inicio)}–{ddmm(e.data_prevista_fim)}</span>}
                           </div>
                           <div className="relative" style={{ width: largura, minHeight: altura }}>
+                            {faixas(e.pi_id)}
                             <div className="absolute top-0 bottom-0" style={{ left: hojeX, width: 2, background: "#D64545", opacity: 0.45 }} />
                             {temFaixa && <div className="absolute left-0 right-0 border-b border-dashed border-line/80" style={{ top: 20 }} />}
                             {/* barra: fundo claro + % concluído preenchido */}
@@ -747,8 +765,9 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                 );
               };
               // barra de período (linha compacta): PI Pai inteiro ou uma obra sem abrir
-              const barraPeriodo = (periodo, cor, dica) => (
+              const barraPeriodo = (periodo, cor, dica, piId = null) => (
                 <div className="relative h-8" style={{ width: largura }}>
+                  {piId && faixas(piId)}
                   <div className="absolute top-0 bottom-0" style={{ left: hojeX, width: 1, background: "#D64545", opacity: 0.5 }} />
                   {periodo && <div className="absolute top-3 h-3.5 rounded" title={dica}
                     style={{ left: ((periodo.inicio - escala.min) / span) * largura, width: Math.max(4, ((periodo.fim - periodo.inicio) / span) * largura), background: cor }} />}
@@ -789,7 +808,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                     {nivel === "pi" && (
                       <div className="flex border-b border-line/60">
                         <div className="shrink-0 sticky left-0 bg-white z-10 px-3 py-2 text-xs text-muted border-r border-line" style={{ width: LW }}>Período total do contrato</div>
-                        {barraPeriodo(periodo, "#16324F", `${pai.codigo} — da primeira à última etapa das obras`)}
+                        {barraPeriodo(periodo, "#16324F", `${pai.codigo} — da primeira à última etapa das obras`, pai.id)}
                       </div>
                     )}
                     {nivel === "obras" && obras.map((o) => obrasAbertas[o.id] ? (
@@ -805,7 +824,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                           <span className="min-w-0 flex-1 truncate"><span className="font-mono font-semibold">{o.codigo}</span>{o.projeto && <span className="text-muted text-xs"> · {o.projeto}</span>}</span>
                           <span className="font-mono text-xs tabular-nums">{pctObra(o.id)}%</span>
                         </button>
-                        {barraPeriodo(periodoTotalDoPi(o.id), "#0B84A5", `${o.codigo} — período da obra`)}
+                        {barraPeriodo(periodoTotalDoPi(o.id), "#0B84A5", `${o.codigo} — período da obra`, o.id)}
                       </div>
                     ))}
                     {nivel === "aberto" && obras.map((o) => <div key={o.id}>{renderPi(o, true)}</div>)}
