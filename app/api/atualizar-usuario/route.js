@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { exigirPermissao, PERFIS_VALIDOS, gerarPinUnico } from "../../../lib/authServidor";
+import { exigirPermissao, PERFIS_VALIDOS, gerarPinUnico, enviarEmail, emailCliente, urlApp } from "../../../lib/authServidor";
+import { createClient } from "@supabase/supabase-js";
+const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 import { normalizarLogin, erroLogin, emailAuthDe } from "../../../lib/constantes";
 
 const BANIDO = "876000h"; // ~100 anos = efetivamente desabilitado
@@ -10,6 +12,30 @@ export async function POST(req) {
   if (resposta) return resposta;
 
   const body = await req.json().catch(() => ({}));
+
+  // ---------- enviar o acesso (endereço, usuário e senha) por e-mail pelo SGO — igual aos clientes ----------
+  // a senha não fica guardada: vem da tela que acabou de mostrá-la e é CONFERIDA no login antes de enviar
+  if (body.acao === "enviar_credenciais") {
+    const { data: u } = await admin.from("usuarios").select("id,nome,email,login,perfil").eq("id", body.id).maybeSingle();
+    if (!u) return NextResponse.json({ error: "Usuário não encontrado." }, { status: 404 });
+    if (u.perfil === "master" && solicitante.perfil !== "master") return NextResponse.json({ error: "Somente o Master pode enviar o acesso de outro Master." }, { status: 403 });
+    if (!u.email || !/@/.test(u.email) || /@usuarios\.contric\.local$/i.test(u.email)) return NextResponse.json({ error: "Este usuário não tem e-mail cadastrado." }, { status: 400 });
+    const login = u.login || u.email, senha = String(body.senha || "");
+    const teste = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { error: errSenha } = senha ? await teste.auth.signInWithPassword({ email: emailAuthDe(login), password: senha }) : { error: true };
+    if (errSenha) return NextResponse.json({ error: "A senha não confere com a atual do usuário. Defina uma nova senha e tente de novo." }, { status: 400 });
+    await teste.auth.signOut();
+    const link = `${urlApp() || new URL(req.url).origin}/login`;
+    const texto = `Olá, ${u.nome}!\n\nSeu acesso ao SGO Contric está pronto.\n\nEndereço: ${link}\nUsuário: ${login}\nSenha: ${senha}\n\nRecomendamos trocar a senha no primeiro acesso.`;
+    const html = emailCliente("Seu acesso ao SGO Contric", [`Olá, <strong>${esc(u.nome)}</strong>!`, "Seu acesso ao sistema de gestão de obras da Contric está pronto.",
+      `<strong>Usuário:</strong> ${esc(login)}<br><strong>Senha:</strong> <span style="font-family:monospace;font-size:16px">${esc(senha)}</span>`, "Recomendamos trocar a senha no primeiro acesso."],
+      { url: link, texto: "Acessar o sistema" }, "SGO Contric");
+    const envio = await enviarEmail({ para: u.email, assunto: "Seu acesso ao SGO Contric", html, texto });
+    await admin.from("logs_auditoria").insert({ usuario_id: solicitante.id, usuario_nome: solicitante.nome, acao: "Enviou acesso ao usuário por e-mail (SGO)", detalhe: `${u.nome} (${u.email}) · ${envio.enviado ? "enviado" : `NÃO enviado: ${envio.motivo}`}` });
+    if (!envio.enviado) return NextResponse.json({ error: `O e-mail não foi enviado: ${envio.motivo}` }, { status: 400 });
+    return NextResponse.json({ ok: true });
+  }
+
   const { id, nome, perfil, funcao, novaSenha, tipoTerceiro, empresaTerceira, ativo } = body;
   const email = body.email === undefined || body.email === null ? body.email : String(body.email).trim().toLowerCase();
 

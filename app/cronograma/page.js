@@ -150,7 +150,13 @@ export default function CronogramaPage() {
   const etapasDoPi = useMemo(() => etapas.filter((e) => e.pi_id === (piAtual && piAtual.id)), [etapas, piAtual]);
   const macroEtapas = etapasDoPi.filter((e) => !e.parent_etapa_id).sort(porOrdem);
   const subDe = (macroId) => etapasDoPi.filter((e) => e.parent_etapa_id === macroId).sort(porOrdem);
-  const depsDe = (etapaId) => dependencias.filter((d) => d.etapa_id === etapaId).map((d) => etapasDoPi.find((e) => e.id === d.depende_de_etapa_id)).filter(Boolean);
+  const codigoPi = (id) => pis.find((p) => p.id === id)?.codigo || "?";
+  const depsDe = (etapaId) => dependencias.filter((d) => d.etapa_id === etapaId).map((d) => etapas.find((e) => e.id === d.depende_de_etapa_id)).filter(Boolean)
+    .map((e) => (e.pi_id !== piAtual?.id ? { ...e, nome: `${codigoPi(e.pi_id)} · ${e.nome}`, externo: true } : e));
+  // etapas de OUTROS PIs que dependem desta (esta libera aquelas)
+  const liberaDe = (etapaId) => dependencias.filter((d) => d.depende_de_etapa_id === etapaId).map((d) => etapas.find((e) => e.id === d.etapa_id))
+    .filter((e) => e && e.pi_id !== piAtual?.id).map((e) => ({ ...e, nome: `${codigoPi(e.pi_id)} · ${e.nome}` }));
+  const [depExterna, setDepExterna] = useState(null); // etapa (deste PI) que vai depender de uma etapa de outro PI
   const alocsDaEtapa = (etapaId) => alocacoesRecurso.filter((a) => a.etapa_id === etapaId);
 
   const [pisModalAberto, setPisModalAberto] = useState(false);
@@ -252,11 +258,11 @@ export default function CronogramaPage() {
     if (origemId === destinoId) return;
     if (dependencias.some((d) => d.etapa_id === destinoId && d.depende_de_etapa_id === origemId)) return;
     if (criariaCiclo(origemId, destinoId)) { setErro("Essa dependência criaria um ciclo (uma etapa dependendo dela mesma)."); return; }
-    const destino = etapasDoPi.find((e) => e.id === destinoId);
-    const origem = etapasDoPi.find((e) => e.id === origemId);
+    const destino = etapas.find((e) => e.id === destinoId);
+    const origem = etapas.find((e) => e.id === origemId);
     const { error } = await supabase.from("etapa_dependencias").insert({ etapa_id: destinoId, depende_de_etapa_id: origemId });
     if (error) { setErro(error.message); return; }
-    registrarLog(usuario, "Criou dependência", `"${destino?.nome}" passa a depender de "${origem?.nome}"`);
+    registrarLog(usuario, "Criou dependência", `${codigoPi(destino?.pi_id)} "${destino?.nome}" passa a depender de ${codigoPi(origem?.pi_id)} "${origem?.nome}"`);
     recarregarDependencias();
   };
   const removerDependencia = async (origemId, destinoId) => {
@@ -569,7 +575,12 @@ export default function CronogramaPage() {
               })}
             </svg>
 
-            {ctxMenu && (
+            {depExterna && (
+          <ModalDepExterna destino={depExterna} piAtual={piAtual} pis={pis} etapas={etapas}
+            jaTem={dependencias.filter((d) => d.etapa_id === depExterna.id).map((d) => d.depende_de_etapa_id)}
+            onFechar={() => setDepExterna(null)} onEscolher={async (origemId) => { await criarDependencia(origemId, depExterna.id); setDepExterna(null); }} />
+        )}
+        {ctxMenu && (
               <div onClick={(e) => e.stopPropagation()} className="absolute bg-white border border-line rounded-lg shadow-lg z-30" style={{ left: ctxMenu.x, top: ctxMenu.y }}>
                 <button onClick={() => { removerDependencia(ctxMenu.origemId, ctxMenu.destinoId); setCtxMenu(null); }}
                   className="block w-full text-left px-3 py-2 text-xs text-red hover:bg-red/10">✕ Excluir dependência</button>
@@ -588,7 +599,7 @@ export default function CronogramaPage() {
                 <div key={macro.id}>
                   <EtapaRow
                     etapa={macro} editavel={editavel} onChange={atualizarEtapa} onDelete={excluirEtapa}
-                    deps={depsDe(macro.id)} onRemoverDep={(origemId) => removerDependencia(origemId, macro.id)}
+                    deps={depsDe(macro.id)} libera={liberaDe(macro.id)} onDepExterna={() => setDepExterna(macro)} onRemoverDep={(origemId) => removerDependencia(origemId, macro.id)}
                     anchorRef={(el) => { anchorRefs.current[macro.id] = el; }}
                     onCreateDependency={criarDependencia} dragOverId={dragOverId} setDragOverId={setDragOverId}
                     onReordenar={reordenarEtapa} dragOverRowId={dragOverRowId} setDragOverRowId={setDragOverRowId}
@@ -600,7 +611,7 @@ export default function CronogramaPage() {
                     {subDe(macro.id).map((sub) => (
                       <EtapaRow
                         key={sub.id} etapa={sub} editavel={editavel} onChange={atualizarEtapa} onDelete={excluirEtapa}
-                        deps={depsDe(sub.id)} onRemoverDep={(origemId) => removerDependencia(origemId, sub.id)}
+                        deps={depsDe(sub.id)} libera={liberaDe(sub.id)} onDepExterna={() => setDepExterna(sub)} onRemoverDep={(origemId) => removerDependencia(origemId, sub.id)}
                         anchorRef={(el) => { anchorRefs.current[sub.id] = el; }}
                         onCreateDependency={criarDependencia} dragOverId={dragOverId} setDragOverId={setDragOverId}
                         onReordenar={reordenarEtapa} dragOverRowId={dragOverRowId} setDragOverRowId={setDragOverRowId}
@@ -781,7 +792,7 @@ function PainelAlertasEtapa({ etapa, editavel, alocs, recursos, onSalvar }) {
 }
 const isoParaBR = (iso) => iso.slice(0, 10).split("-").reverse().join("/");
 
-function EtapaRow({ subs = [], etapa, editavel, onChange, onDelete, deps, onRemoverDep, anchorRef, onCreateDependency, dragOverId, setDragOverId, onReordenar, dragOverRowId, setDragOverRowId, onToggleArea, recursos, alocs, onToggleRecurso }) {
+function EtapaRow({ subs = [], etapa, editavel, onChange, onDelete, deps, libera = [], onDepExterna, onRemoverDep, anchorRef, onCreateDependency, dragOverId, setDragOverId, onReordenar, dragOverRowId, setDragOverRowId, onToggleArea, recursos, alocs, onToggleRecurso }) {
   const [confirmarExclusao, setConfirmarExclusao] = useState(false);
   const [equipeAberta, setEquipeAberta] = useState(false);
   const [alocAberta, setAlocAberta] = useState(false);
@@ -981,15 +992,22 @@ function EtapaRow({ subs = [], etapa, editavel, onChange, onDelete, deps, onRemo
         )}
       </div>
 
-      {deps.length > 0 && (
-        <div className="flex flex-wrap gap-1 w-full sm:w-auto">
-          <span className="text-[11px] text-muteddim self-center">depende de:</span>
+      {(deps.length > 0 || libera.length > 0 || editavel) && (
+        <div className="flex flex-wrap gap-1 w-full sm:w-auto items-center">
+          {deps.length > 0 && <span className="text-[11px] text-muteddim self-center">depende de:</span>}
           {deps.map((d) => (
-            <span key={d.id} className="inline-flex items-center gap-1 text-[11px] bg-cyan/5 text-cyan border border-cyan/25 rounded-full pl-2 pr-1 py-0.5">
+            <span key={d.id} title={d.externo ? "Etapa de outro PI" : undefined} className={`inline-flex items-center gap-1 text-[11px] rounded-full pl-2 pr-1 py-0.5 border ${d.externo ? "bg-navy/5 text-navy border-navy/25" : "bg-cyan/5 text-cyan border-cyan/25"}`}>
               {d.nome}
               {editavel && <button onClick={() => onRemoverDep(d.id)} className="w-4 h-4 rounded-full hover:bg-red/10 hover:text-red flex items-center justify-center" aria-label={`Remover dependência de ${d.nome}`}>✕</button>}
             </span>
           ))}
+          {libera.length > 0 && <span className="text-[11px] text-muteddim self-center ml-1">libera:</span>}
+          {libera.map((d) => (
+            <span key={d.id} title="Etapa de outro PI que depende desta" className="inline-flex items-center text-[11px] rounded-full px-2 py-0.5 border bg-amber/5 text-amber border-amber/30">{d.nome}</span>
+          ))}
+          {editavel && onDepExterna && (
+            <button onClick={onDepExterna} className="text-[11px] text-muted hover:text-cyan rounded-full border border-dashed border-line px-2 py-0.5" title="Fazer esta etapa depender de uma etapa de outro PI (obra do contrato ou não)">+ depende de outro PI</button>
+          )}
         </div>
       )}
 
@@ -1278,6 +1296,57 @@ function AssistenteIA({ pi, etapas, usuario, recursos = [], alocacoes = [], onFe
         )}
         {erro && <Aviso tipo="erro">{erro}</Aviso>}
         <div className="text-[11px] text-muteddim">O pedido e o cronograma deste PI são enviados à IA (Anthropic) só para interpretar. Nada é gravado sem você clicar em Aplicar.</div>
+      </div>
+    </Modal>
+  );
+}
+// Dependência ENTRE PIs: a etapa deste PI passa a depender de uma etapa (macro ou sub) de outro PI.
+// Obras do mesmo contrato aparecem primeiro; qualquer outro PI também pode ser escolhido.
+function ModalDepExterna({ destino, piAtual, pis, etapas, jaTem = [], onFechar, onEscolher }) {
+  const contrato = piAtual?.pi_pai_id || piAtual?.id;
+  const doContrato = (p) => p.id !== piAtual?.id && contrato && (p.pi_pai_id === contrato || p.id === contrato);
+  const comEtapas = new Set(etapas.map((e) => e.pi_id));
+  const ord = (a, b) => String(a.codigo).localeCompare(String(b.codigo), "pt-BR", { numeric: true });
+  const irmaos = pis.filter((p) => doContrato(p) && comEtapas.has(p.id)).sort(ord);
+  const outros = pis.filter((p) => p.id !== piAtual?.id && !doContrato(p) && comEtapas.has(p.id)).sort(ord);
+  const [piId, setPiId] = useState(irmaos[0]?.id || "");
+  const [etapaId, setEtapaId] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const porOrdem = (a, b) => (a.ordem ?? 999999) - (b.ordem ?? 999999) || String(a.created_at || "").localeCompare(String(b.created_at || ""));
+  const doPi = etapas.filter((e) => e.pi_id === piId);
+  const macros = doPi.filter((e) => !e.parent_etapa_id).sort(porOrdem);
+  const fmt = (iso) => (iso ? iso.split("-").reverse().join("/") : "—");
+  return (
+    <Modal titulo="Depender de etapa de outro PI" onFechar={onFechar} largura="max-w-lg" confirmarAoFechar={false}
+      rodape={<>
+        <button onClick={onFechar} className="btn btn-fantasma">Cancelar</button>
+        <button onClick={async () => { setSalvando(true); await onEscolher(etapaId); setSalvando(false); }} disabled={!etapaId || salvando} className="btn btn-primario">
+          {salvando ? <><Spinner /> Salvando...</> : "Criar dependência"}
+        </button>
+      </>}>
+      <div className="flex flex-col gap-3">
+        <div className="text-sm text-muted"><strong className="text-textmain">{piAtual?.codigo} · {destino.nome}</strong> vai depender de:</div>
+        <Campo rotulo="PI">
+          <select value={piId} onChange={(e) => { setPiId(e.target.value); setEtapaId(""); }} className="input">
+            <option value="">— escolher PI —</option>
+            {irmaos.length > 0 && <optgroup label="Obras do mesmo contrato">{irmaos.map((p) => <option key={p.id} value={p.id}>{p.codigo} — {p.projeto || p.cliente}</option>)}</optgroup>}
+            {outros.length > 0 && <optgroup label="Outros PIs">{outros.map((p) => <option key={p.id} value={p.id}>{p.codigo} — {p.cliente}{p.projeto ? ` · ${p.projeto}` : ""}</option>)}</optgroup>}
+          </select>
+        </Campo>
+        {piId && (
+          <Campo rotulo="Etapa (macro ou sub-etapa)">
+            <select value={etapaId} onChange={(e) => setEtapaId(e.target.value)} className="input">
+              <option value="">— escolher etapa —</option>
+              {macros.flatMap((m) => [m, ...doPi.filter((s) => s.parent_etapa_id === m.id).sort(porOrdem)]).map((e) => (
+                <option key={e.id} value={e.id} disabled={jaTem.includes(e.id)}>
+                  {e.parent_etapa_id ? "    ↳ " : ""}{e.nome} ({fmt(e.data_prevista_inicio)} → {fmt(e.data_prevista_fim)}){jaTem.includes(e.id) ? " · já vinculada" : ""}
+                </option>
+              ))}
+            </select>
+          </Campo>
+        )}
+        {!irmaos.length && !outros.length && <Aviso tipo="info">Nenhum outro PI com cronograma.</Aviso>}
+        <div className="text-xs text-muteddim">A dependência aparece nos dois cronogramas: aqui como "depende de" e no outro PI como "libera". O sistema impede ciclos.</div>
       </div>
     </Modal>
   );

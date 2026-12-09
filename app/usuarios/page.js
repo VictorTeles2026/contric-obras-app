@@ -10,6 +10,7 @@ import { AREAS, FUNCOES, EQUIPE_CAMPO, ALERTAS, TIPOS_ALERTA } from "../../lib/c
 import { normalizarLogin, erroLogin, ehEmail, sugerirLogin } from "../../lib/constantes";
 import Icone from "../../components/Icone";
 import { ConfirmacaoDupla } from "../../components/AcoesMaster";
+import { Credenciais } from "../../components/Editores";
 import { PERFIS_INTERNOS, PERFIS_GERENCIA, NOME_PERFIL } from "../../lib/permissoes";
 
 // ordem e nomes centralizados em lib/permissoes.js (Diretor e Gerentes têm os acessos do Gerente de Obras)
@@ -48,6 +49,7 @@ export default function UsuariosPage() {
   const [loteAberto, setLoteAberto] = useState(false);
   const [editando, setEditando] = useState(null);
   const [pinGerado, setPinGerado] = useState(null);
+  const [credenciais, setCredenciais] = useState(null); // acesso recém-criado/alterado: mensagem + envio por e-mail (igual aos clientes)
   const [busca, setBusca] = useState("");
   const [filtroPerfil, setFiltroPerfil] = useState([]);
   const [filtroEquipe, setFiltroEquipe] = useState([]);
@@ -240,10 +242,12 @@ export default function UsuariosPage() {
             onClose={() => setModalAberto(false)}
             onSalvo={(msg) => { setModalAberto(false); avisar(msg); recarregar(); }}
             onPinGerado={setPinGerado}
+            onCredenciais={setCredenciais}
           />
         )}
         {loteAberto && <CadastroEmLote usuariosExistentes={usuarios} empresas={empresasAtivas} onFechar={() => setLoteAberto(false)} onCriados={recarregar} />}
 
+        {credenciais && <Credenciais dados={credenciais} onFechar={() => setCredenciais(null)} />}
         {pinGerado && (
           <Modal titulo="Código gerado" onFechar={() => setPinGerado(null)} largura="max-w-xs"
             rodape={<button onClick={() => setPinGerado(null)} className="btn btn-primario w-full">Concluir</button>}>
@@ -258,7 +262,7 @@ export default function UsuariosPage() {
   );
 }
 
-function ModalUsuario({ usuarioInicial, deCampo, empresas = [], onClose, onSalvo, onPinGerado }) {
+function ModalUsuario({ usuarioInicial, deCampo, empresas = [], onClose, onSalvo, onPinGerado, onCredenciais }) {
   const { usuario: usuarioAtual } = useAuth();
   const ehMaster = usuarioAtual?.perfil === "master"; // só o Master define o usuário (login)
   const editando = !!usuarioInicial;
@@ -303,6 +307,15 @@ function ModalUsuario({ usuarioInicial, deCampo, empresas = [], onClose, onSalvo
     await registrarLog(usuarioAtual, editando ? "Editou usuário" : "Criou usuário", editando ? nome : `${nome} (${PERFIS.find((p) => p[0] === perfil)?.[1]})`);
     if (json.usuario?.pin && !usuarioInicial?.pin) onPinGerado(json.usuario.pin);
     onSalvo(editando ? "Alterações salvas." : `${nome} criado.`);
+    // senha definida agora (novo usuário ou nova senha): mesmas opções de envio dos clientes
+    const idUsuario = json.usuario?.id || usuarioInicial?.id;
+    if (senha && !ehTerceiroAvulso && idUsuario) {
+      const endereco = `${window.location.origin}/login`;
+      const mensagem = `Olá, ${nome.trim()}!\n\n${editando ? "Sua senha de acesso ao SGO Contric foi alterada." : "Seu acesso ao SGO Contric está pronto."}\n\nEndereço: ${endereco}\nUsuário: ${login}\nSenha: ${senha}\n\nRecomendamos trocar a senha no primeiro acesso.`;
+      onCredenciais?.({ titulo: editando ? "Nova senha definida" : "Usuário criado", senha, mensagem, rotulo: "usuário", assunto: "Seu acesso ao SGO Contric",
+        cliente: { id: idUsuario, email: email && ehEmail(email) ? email.trim() : "", telefone: usuarioInicial?.telefone || "" },
+        enviarViaSgo: () => chamarApi("/api/atualizar-usuario", { acao: "enviar_credenciais", id: idUsuario, senha }) });
+    }
   };
 
   return (

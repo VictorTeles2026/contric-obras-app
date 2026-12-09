@@ -367,7 +367,8 @@ export function FormCliente({ inicial, onFechar, onSalvo }) {
 // credenciais recém-criadas: status do e-mail + mensagem pronta para WhatsApp / copiar
 export function Credenciais({ dados, onFechar }) {
   const { avisar } = useToast();
-  const { cliente, senha, envio, mensagem, titulo } = dados;
+  // dados.enviarViaSgo (opcional): envio próprio (ex: usuários); sem ele, envia como cliente do portal
+  const { cliente, senha, envio, mensagem, titulo, enviarViaSgo, assunto = "Seu acesso à plataforma Contric", rotulo = "cliente" } = dados;
   const fone = String(cliente?.telefone || "").replace(/\D/g, "");
   const copiar = async () => { try { await navigator.clipboard.writeText(mensagem); avisar("Mensagem copiada."); } catch { avisar("Não foi possível copiar.", "erro"); } };
   // "Enviar por e-mail via SGO": marcado, o Concluir manda o e-mail com usuário e senha ao cliente
@@ -377,7 +378,7 @@ export function Credenciais({ dados, onFechar }) {
   const concluir = async () => {
     if (!viaSgo || envio?.enviado) { onFechar(); return; }
     setEnviando(true); setErro("");
-    const { ok, json } = await chamarApi("/api/clientes", { acao: "enviar_credenciais", id: cliente.id, senha });
+    const { ok, json } = enviarViaSgo ? await enviarViaSgo() : await chamarApi("/api/clientes", { acao: "enviar_credenciais", id: cliente.id, senha });
     setEnviando(false);
     if (!ok) { setErro(json.error || "Não foi possível enviar."); return; }
     avisar(`E-mail com o acesso enviado para ${cliente.email}.`);
@@ -389,15 +390,15 @@ export function Credenciais({ dados, onFechar }) {
       <div className="flex flex-col gap-3">
         {envio?.enviado
           ? <Aviso tipo="sucesso">E-mail enviado para <strong>{cliente.email}</strong> com o usuário e a senha.</Aviso>
-          : <Aviso tipo="info">Copie a mensagem abaixo e encaminhe ao cliente (WhatsApp, e-mail etc.). A senha só aparece agora.</Aviso>}
+          : <Aviso tipo="info">Copie a mensagem abaixo e encaminhe ao {rotulo} (WhatsApp, e-mail etc.). A senha só aparece agora.</Aviso>}
         <textarea readOnly value={mensagem} rows={10} onFocus={(e) => e.target.select()}
           className="input !text-sm font-mono leading-relaxed resize-none" />
         <div className="flex flex-wrap gap-2">
           <button onClick={copiar} className="btn btn-primario btn-sm"><Icone nome="copiar" className="w-4 h-4" /> Copiar mensagem</button>
           {fone && <a href={`https://wa.me/55${fone}?text=${encodeURIComponent(mensagem)}`} target="_blank" rel="noreferrer" className="btn btn-contorno btn-sm">Enviar por WhatsApp</a>}
-          <a href={`mailto:${cliente.email}?subject=${encodeURIComponent("Seu acesso à plataforma Contric")}&body=${encodeURIComponent(mensagem)}`} className="btn btn-contorno btn-sm">Abrir no e-mail</a>
+          {cliente?.email && <a href={`mailto:${cliente.email}?subject=${encodeURIComponent(assunto)}&body=${encodeURIComponent(mensagem)}`} className="btn btn-contorno btn-sm">Abrir no e-mail</a>}
         </div>
-        {!envio?.enviado && cliente?.id && (
+        {!envio?.enviado && cliente?.id && cliente?.email && (
           <label className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer ${viaSgo ? "border-cyan bg-cyan/5" : "border-line"}`}>
             <input type="checkbox" checked={viaSgo} onChange={(e) => setViaSgo(e.target.checked)} className="mt-0.5 w-4 h-4 accent-cyan" />
             <span className="text-sm"><strong>Enviar por e-mail via SGO</strong>
@@ -480,7 +481,7 @@ export function JanelaPi({ modo, pi, onFechar, onSalvo }) {
     if (obras?.length) {
       const falhas = [];
       for (const o of obras) {
-        const dadosObra = { codigo: o.codigo.trim(), pi_pai_id: piId, cliente: dadosPi.cliente, projeto: o.projeto.trim().toLocaleUpperCase("pt-BR") || null,
+        const dadosObra = o.vinculado ? { codigo: o.codigo.trim(), pi_pai_id: piId, projeto: o.projeto.trim().toLocaleUpperCase("pt-BR") || null, prazo: o.prazo || null, valor_contrato: o.valor === "" ? null : Number(o.valor) } : { codigo: o.codigo.trim(), pi_pai_id: piId, cliente: dadosPi.cliente, projeto: o.projeto.trim().toLocaleUpperCase("pt-BR") || null,
           prazo: o.prazo || dadosPi.prazo, status: o.status || "ativo", valor_contrato: o.valor === "" ? null : Number(o.valor),
           responsavel_cliente_nome: dadosPi.responsavel_cliente_nome, responsavel_cliente_email: dadosPi.responsavel_cliente_email, responsavel_cliente_telefone: dadosPi.responsavel_cliente_telefone };
         let obraId = o.id;
@@ -634,9 +635,9 @@ function PiModal({ modo, piInicial, categorias, valoresIniciais, onSalvar, onCan
         <Campo rotulo="Cliente" className="col-span-2 md:col-span-2"><input value={cliente} onChange={(e) => setCliente(e.target.value.toLocaleUpperCase("pt-BR"))} className="input uppercase" /></Campo>
         <Campo rotulo="Prazo" className="col-span-2 md:col-span-2"><input type="date" value={prazo || ""} onChange={(e) => setPrazo(e.target.value)} className="input" /></Campo>
         <Campo rotulo="Projeto" className="col-span-2 md:col-span-6"><input value={projeto} onChange={(e) => setProjeto(e.target.value.toLocaleUpperCase("pt-BR"))} className="input uppercase" /></Campo>
-        {/* obra avulsa já existente vinculada a um contrato: só na edição de um PI que já é filho */}
-        {!ehContrato && !temFilhos && piInicial?.pi_pai_id && (<>
-          <Campo rotulo="PI Pai (contrato)" className="col-span-2 md:col-span-4" dica="Esta obra pertence a este contrato.">
+        {/* PI já criado: pode virar obra de um contrato (PI Pai) existente, ou sair dele */}
+        {!ehContrato && !temFilhos && modo === "edit" && (<>
+          <Campo rotulo="PI Pai (contrato)" className="col-span-2 md:col-span-4" dica={piPaiId ? "Este PI é uma obra deste contrato: as horas e o orçamento dele somam no PI Pai." : "Escolha um PI Pai para tornar este PI uma obra daquele contrato."}>
             <Select value={piPaiId} onChange={(e) => setPiPaiId(e.target.value)} className="input">
               <option value="">— nenhum (PI independente) —</option>
               {opcoesPai.map((p) => <option key={p.id} value={p.id}>{p.codigo} — {p.cliente}{p.projeto ? ` · ${p.projeto}` : ""}</option>)}
@@ -693,6 +694,19 @@ function PiModal({ modo, piInicial, categorias, valoresIniciais, onSalvar, onCan
             <div className="flex gap-2">
               <button type="button" onClick={() => { addObras(1); setObraAberta(obras.length); }} className="btn btn-contorno btn-sm text-sm">+ 1 obra</button>
               <button type="button" onClick={() => addObras(5)} className="btn btn-contorno btn-sm text-sm">+ 5 obras</button>
+              {(() => {
+                const usados = new Set(obras.map((o) => o.id).filter(Boolean));
+                const pais = new Set(todosPis.map((p) => p.pi_pai_id).filter(Boolean));
+                const cand = todosPis.filter((p) => p.id !== piInicial?.id && !usados.has(p.id) && !pais.has(p.id) && (!p.pi_pai_id || p.pi_pai_id === piInicial?.id));
+                return (
+                  <Select value="" disabled={!cand.length} className="input !py-1.5 !w-56 text-sm" aria-label="Vincular PI existente como obra"
+                    onChange={(e) => { const p = cand.find((x) => x.id === e.target.value); if (!p) return;
+                      setObras((prev) => [...prev, { id: p.id, codigo: p.codigo, projeto: p.projeto || "", prazo: p.prazo || "", status: p.status || "ativo", valor: p.valor_contrato ?? "", valores: {}, valoresOriginais: {}, vinculado: true, codigoManual: true }]); }}>
+                    <option value="">{cand.length ? "+ Vincular PI existente…" : "Nenhum PI disponível"}</option>
+                    {cand.map((p) => <option key={p.id} value={p.id}>{p.codigo} — {p.cliente || ""}{p.projeto ? ` · ${p.projeto}` : ""}</option>)}
+                  </Select>
+                );
+              })()}
             </div>
           </div>
           <div className="flex flex-col gap-2">
@@ -707,11 +721,13 @@ function PiModal({ modo, piInicial, categorias, valoresIniciais, onSalvar, onCan
                     <Campo rotulo="Prazo"><input type="date" value={o.prazo || ""} onChange={(e) => mudarObra(i, "prazo", e.target.value)} className="input" /></Campo>
                     <Campo rotulo="Valor da obra (R$)"><input type="number" min="0" step="0.01" value={o.valor} onChange={(e) => mudarObra(i, "valor", e.target.value)} className="input text-right" placeholder="0,00" /></Campo>
                     <div className="flex gap-1 col-span-2 md:col-span-1 justify-end">
-                      <button type="button" onClick={() => setObraAberta(aberta ? null : i)} className="btn btn-fantasma !py-1.5 text-sm whitespace-nowrap">{aberta ? "▲ Fechar orçamento" : "▼ Orçamento"}</button>
-                      {!o.id && <button type="button" onClick={() => { tirarObra(i); setObraAberta(null); }} className="btn btn-fantasma !py-1.5 text-sm text-red" title="Remover obra">✕</button>}
+                      {o.vinculado ? <span className="selo bg-navy/10 text-navy self-center whitespace-nowrap">PI existente</span>
+                        : <button type="button" onClick={() => setObraAberta(aberta ? null : i)} className="btn btn-fantasma !py-1.5 text-sm whitespace-nowrap">{aberta ? "▲ Fechar orçamento" : "▼ Orçamento"}</button>}
+                      {(!o.id || o.vinculado) && <button type="button" onClick={() => { tirarObra(i); setObraAberta(null); }} className="btn btn-fantasma !py-1.5 text-sm text-red" title="Remover obra">✕</button>}
                     </div>
                   </div>
-                  <div className="px-3 pb-2 -mt-1 text-xs text-muted">Orçado: <strong className="text-textmain">R$ {fmtR(totR)}</strong> · <strong className="text-textmain">{totH.toLocaleString("pt-BR")} h</strong>{!o.prazo && " · prazo do PI Pai"}</div>
+                  {o.vinculado ? <div className="px-3 pb-2 -mt-1 text-xs text-muted">PI já criado, será vinculado ao contrato ao salvar. O orçamento, as horas e o cronograma dele são mantidos e passam a somar no PI Pai.</div>
+                  : <div className="px-3 pb-2 -mt-1 text-xs text-muted">Orçado: <strong className="text-textmain">R$ {fmtR(totR)}</strong> · <strong className="text-textmain">{totH.toLocaleString("pt-BR")} h</strong>{!o.prazo && " · prazo do PI Pai"}</div>}
                   {aberta && (
                     <div className="border-t border-line p-3 grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div><div className="titulo-secao mb-1">Compra — R$ {fmtR(totR)}</div>{tabela(compraCats, "Valor (R$)", "0.01", o.valores, (c, v) => mudarValorObra(i, c, v))}</div>
@@ -723,7 +739,7 @@ function PiModal({ modo, piInicial, categorias, valoresIniciais, onSalvar, onCan
             })}
             {obras.length === 0 && <div className="text-sm text-muteddim">Adicione as obras do contrato.</div>}
           </div>
-          <div className="text-xs text-muteddim mt-2">Cliente e responsável no cliente vêm do PI Pai. Obras já salvas não são removidas aqui (use o Cadastro de PIs).</div>
+          <div className="text-xs text-muteddim mt-2">Cliente e responsável no cliente vêm do PI Pai. PIs já existentes vinculados mantêm o próprio cliente, responsável, status e orçamento. Para tirar uma obra salva do contrato, edite o PI dela e deixe "PI Pai" vazio.</div>
         </div>
       )}
 
