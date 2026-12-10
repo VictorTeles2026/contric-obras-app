@@ -232,20 +232,52 @@ export default function CronogramaPage() {
     recarregarEtapas();
     return true;
   };
+  // Excluir etapa: abre um aviso com tudo o que está ligado a ela (itens de dentro, dependências com
+  // outras etapas e PIs, alocações, solicitações, marcos e ocorrências). Confirmando, desfaz as ligações
+  // e apaga. Marcos de faturamento e ocorrências NÃO são apagados: só deixam de apontar para a etapa.
+  const [exclusao, setExclusao] = useState(null); // { etapa, ids, deps, alocs, solic, marcos, ocorr }
+  const [excluindo, setExcluindo] = useState(false);
   const excluirEtapa = async (id) => {
     const etapa = etapasDoPi.find((e) => e.id === id);
-    const { error } = await supabase.from("etapas").delete().eq("id", id);
-    if (error) {
-      // normalmente: a etapa tem sub-etapas, dependências, RDOs ou alocações ligadas a ela
-      setErro(/foreign key|violates/i.test(error.message)
-        ? `"${etapa?.nome}" tem itens ligados (sub-etapas, dependências, alocações ou solicitações). Remova-os antes de excluir.`
-        : error.message);
-      return;
-    }
-    registrarLog(usuario, "Excluiu etapa", `${piAtual?.codigo} — ${etapa?.nome}`);
-    recarregarEtapas();
+    if (!etapa) return;
+    const filhos = descendentes(id);
+    const ids = [id, ...filhos.map((f) => f.id)];
+    const deps = dependencias.filter((d) => ids.includes(d.etapa_id) || ids.includes(d.depende_de_etapa_id))
+      .map((d) => {
+        const outraId = ids.includes(d.etapa_id) ? d.depende_de_etapa_id : d.etapa_id;
+        const outra = etapas.find((e) => e.id === outraId);
+        return { ...d, interna: ids.includes(d.etapa_id) && ids.includes(d.depende_de_etapa_id), rotulo: outra ? `${outra.pi_id !== piAtual?.id ? `${codigoPi(outra.pi_id)} · ` : ""}${outra.nome}` : "etapa removida" };
+      });
+    const conta = async (tabela) => { const { count } = await supabase.from(tabela).select("id", { count: "exact", head: true }).in("etapa_id", ids); return count || 0; };
+    const [solic, marcos, ocorr] = await Promise.all([conta("solicitacoes_alteracao_cronograma"), conta("marcos_faturamento"), conta("ocorrencias")]);
+    setExclusao({ etapa, filhos, ids, deps: deps.filter((d) => !d.interna), alocs: alocacoesRecurso.filter((a) => ids.includes(a.etapa_id)), solic, marcos, ocorr });
   };
-
+  const confirmarExcluirEtapa = async () => {
+    const { etapa, ids, filhos } = exclusao;
+    setExcluindo(true);
+    const passos = [
+      () => supabase.from("etapa_dependencias").delete().in("etapa_id", ids),
+      () => supabase.from("etapa_dependencias").delete().in("depende_de_etapa_id", ids),
+      () => supabase.from("alocacoes_recurso").delete().in("etapa_id", ids),
+      () => supabase.from("solicitacoes_alteracao_cronograma").delete().in("etapa_id", ids),
+      () => supabase.from("marcos_faturamento").update({ etapa_id: null }).in("etapa_id", ids),
+      () => supabase.from("ocorrencias").update({ etapa_id: null }).in("etapa_id", ids),
+    ];
+    for (const passo of passos) {
+      const { error } = await passo();
+      if (error && !/does not exist|schema cache/i.test(error.message)) { setExcluindo(false); setErro(`Não foi possível desfazer as ligações: ${error.message}`); return; }
+    }
+    // de baixo para cima: detalhamentos, depois sub-etapas, por último a etapa
+    const ordem = [...filhos].reverse().map((f) => f.id).concat(etapa.id);
+    for (const eid of ordem) {
+      const { error } = await supabase.from("etapas").delete().eq("id", eid);
+      if (error) { setExcluindo(false); setErro(`Não foi possível excluir: ${error.message}`); recarregarEtapas(); recarregarDependencias(); recarregarAlocacoesRecurso(); return; }
+    }
+    setExcluindo(false); setExclusao(null);
+    registrarLog(usuario, "Excluiu etapa", `${piAtual?.codigo} — ${etapa.nome}${filhos.length ? ` (+${filhos.length} itens de dentro)` : ""}${exclusao.deps.length ? ` · ${exclusao.deps.length} dependência(s) desfeita(s)` : ""}`);
+    avisar(`"${etapa.nome}" excluída.`);
+    recarregarEtapas(); recarregarDependencias(); recarregarAlocacoesRecurso();
+  };
   // impede ciclos (A depende de B, B depende de A...), que travariam qualquer cálculo de caminho
   const criariaCiclo = (origemId, destinoId) => {
     const visitados = new Set();
@@ -591,6 +623,33 @@ export default function CronogramaPage() {
               })}
             </svg>
 
+            {exclusao && (
+              <Modal titulo={`Excluir "${exclusao.etapa.nome}"?`} onFechar={() => !excluindo && setExclusao(null)} largura="max-w-lg"
+                rodape={<>
+                  <button onClick={() => setExclusao(null)} disabled={excluindo} className="btn btn-fantasma">Cancelar</button>
+                  <button onClick={confirmarExcluirEtapa} disabled={excluindo} className="btn btn-perigo">{excluindo ? <><Spinner /> Excluindo...</> : "Excluir etapa e ligações"}</button>
+                </>}>
+                {(() => {
+                  const x = exclusao;
+                  const nada = !x.filhos.length && !x.deps.length && !x.alocs.length && !x.solic && !x.marcos && !x.ocorr;
+                  return (
+                    <div className="flex flex-col gap-2 text-sm">
+                      {nada ? <p>Esta etapa não tem ligações. Ela será excluída.</p> : <>
+                        <p className="text-[#9a5a14] bg-amber/10 border border-amber/25 rounded-lg px-3 py-2">As conexões e dependências desta etapa com outras etapas e PIs serão <strong>desfeitas</strong>. Esta ação não pode ser desfeita.</p>
+                        <ul className="list-disc pl-5 flex flex-col gap-0.5">
+                          {x.filhos.length > 0 && <li><strong>{x.filhos.length}</strong> item(ns) de dentro também serão excluídos: {x.filhos.map((f) => f.nome).join(", ")}</li>}
+                          {x.deps.length > 0 && <li><strong>{x.deps.length}</strong> dependência(s) desfeita(s): {x.deps.map((d) => d.rotulo).join(", ")}</li>}
+                          {x.alocs.length > 0 && <li><strong>{x.alocs.length}</strong> alocação(ões) de recurso removida(s)</li>}
+                          {x.solic > 0 && <li><strong>{x.solic}</strong> solicitação(ões) de alteração de cronograma removida(s)</li>}
+                          {x.marcos > 0 && <li><strong>{x.marcos}</strong> marco(s) de faturamento deixam de apontar para a etapa (não são apagados)</li>}
+                          {x.ocorr > 0 && <li><strong>{x.ocorr}</strong> ocorrência(s) deixam de apontar para a etapa (não são apagadas)</li>}
+                        </ul>
+                      </>}
+                    </div>
+                  );
+                })()}
+              </Modal>
+            )}
             {periodosAberto && piAtual && <ModalPeriodosCliente pi={piAtual} usuario={usuario} onFechar={() => setPeriodosAberto(false)} onSalvo={recarregarPis} />}
         {depExterna && (
           <ModalDepExterna destino={depExterna} piAtual={piAtual} pis={pis} etapas={etapas}
@@ -1069,7 +1128,7 @@ function EtapaRow({ nivel = 0, subs = [], etapa, editavel, onChange, onDelete, d
             <button onClick={() => setConfirmarExclusao(false)} className="btn btn-fantasma btn-sm">Cancelar</button>
           </div>
         ) : (
-          <button onClick={() => setConfirmarExclusao(true)} className="ml-auto p-1.5 rounded-lg text-muteddim hover:text-red hover:bg-red/5" title="Excluir etapa" aria-label="Excluir etapa">
+          <button onClick={() => onDelete(etapa.id)} className="ml-auto p-1.5 rounded-lg text-muteddim hover:text-red hover:bg-red/5" title="Excluir etapa" aria-label="Excluir etapa">
             <Icone nome="lixo" className="w-4 h-4" />
           </button>
         )

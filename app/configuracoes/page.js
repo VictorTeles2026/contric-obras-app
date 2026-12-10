@@ -29,6 +29,7 @@ const SECOES = [
   ["modelo_email", "Modelo de e-mail (equipe)", "Assunto, saudação, textos por tipo de alerta, assinatura e rodapé."],
   ["feriados_extras", "Feriados adicionais", "Feriados municipais / da empresa no cálculo de dias úteis."],
   ["modelos_cronograma", "Modelos de cronograma", "Estruturas prontas de macro e sub-etapas para montar cronogramas sem digitar tudo."],
+  ["sge_teste", "Integração SGE (teste)", "Confronta o custo de material lido do SGE com os valores do SGO, para 2 ou 3 PIs. Somente leitura: nada é gravado."],
   ["atalhos", "Outras configurações", "Permissões, empresas terceiras, usuários."],
 ];
 // listas em que renomear um item também atualiza os registros que já usam o nome antigo
@@ -97,6 +98,7 @@ export default function ConfiguracoesPage() {
             {secao === "modelo_email" && <EditorModeloEmail {...props("modelo_email")} />}
             {secao === "feriados_extras" && <EditorFeriados {...props("feriados_extras")} />}
             {secao === "modelos_cronograma" && <SecaoModelos />}
+            {secao === "sge_teste" && <TesteSge />}
             {secao === "atalhos" && <Atalhos />}
           </section>
         </div>
@@ -563,6 +565,115 @@ function Atalhos() {
           <span><span className="block font-semibold text-sm">{t}</span><span className="texto-apoio">{d}</span></span>
         </Link>
       ))}
+    </div>
+  );
+}
+// ---- Integração SGE → SGO: TESTE (somente leitura) ----
+// O SGE fica na rede interna (SQL Server 10.0.0.10), que o SGO na nuvem não alcança. Por isso o teste usa
+// o script sge-teste-custos.ps1, rodado numa estação da Contric: ele lê o SGE e gera um .json, carregado aqui.
+// Nada é gravado: a tela só compara com o orçamento de Materiais (MT) de cada PI no SGO.
+const brl = (v) => (v === null || v === undefined || isNaN(v) ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+const soDigitos = (s) => String(s || "").replace(/\D/g, "").replace(/^0+/, "");
+function TesteSge() {
+  const { dados: pis } = useTabela("pis", { select: "id,codigo,cliente,projeto" });
+  const { dados: categorias } = useTabela("categorias_orcamento");
+  const { dados: itensOrc } = useTabela("orcamento_pi_item");
+  const [arquivo, setArquivo] = useState(null);
+  const [erroArq, setErroArq] = useState("");
+  const [aberto, setAberto] = useState(null);
+  const [base, setBase] = useState("total_atual"); // qual custo do SGE comparar
+  const mt = categorias.find((c) => c.codigo === "MT");
+  const ler = async (f) => {
+    setErroArq(""); setArquivo(null);
+    try {
+      const j = JSON.parse(await f.text());
+      if (j?.origem !== "SGE" || !Array.isArray(j.pis)) throw new Error("não é um arquivo gerado pelo sge-teste-custos.ps1");
+      setArquivo({ ...j, nome: f.name });
+    } catch (e) { setErroArq(`Arquivo inválido: ${e.message}`); }
+  };
+  const linhas = (arquivo?.pis || []).map((s) => {
+    const pi = pis.find((p) => soDigitos(p.codigo) === soDigitos(s.pi));
+    const orc = pi && mt ? itensOrc.find((o) => o.pi_id === pi.id && o.categoria_id === mt.id) : null;
+    const sge = s[base];
+    return { s, pi, orcado: orc ? Number(orc.valor_orcado) : null, realizado: orc?.valor_realizado ?? null, sge,
+      dif: orc && sge !== null ? sge - Number(orc.valor_orcado) : null };
+  });
+  const ROTULO = { total_atual: "custo do cadastro (CompCust)", total_medio: "custo médio (CompCusMed)", total_orcado: "custo orçado no SGE (LSTMAT)" };
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <ol className="list-decimal pl-5 text-muted flex flex-col gap-0.5">
+        <li>Numa estação da rede da Contric, rode <strong>sge-teste-custos.ps1</strong> (pasta do projeto) e informe 2 ou 3 PIs. A senha do usuário de consulta é digitada na hora e não fica salva.</li>
+        <li>Carregue aqui o arquivo <strong>.json</strong> que o script gerar.</li>
+        <li>Confira os valores. <strong>Nada é gravado</strong> no SGO nem no SGE.</li>
+      </ol>
+      <input type="file" accept=".json,application/json" onChange={(e) => e.target.files?.[0] && ler(e.target.files[0])} className="text-sm" />
+      {erroArq && <Aviso tipo="erro">{erroArq}</Aviso>}
+      {!mt && <Aviso tipo="alerta">Categoria de orçamento MT (Materiais) não encontrada — a coluna do SGO fica vazia.</Aviso>}
+      {arquivo && (
+        <>
+          <div className="text-xs text-muted">{arquivo.nome} · gerado em {new Date(arquivo.gerado_em).toLocaleString("pt-BR")} · leitura em {arquivo.segundos}s</div>
+          <label className="flex items-center gap-2 text-xs">Comparar com o
+            <Select value={base} onChange={(e) => setBase(e.target.value)} className="input !w-auto !py-1 !text-xs">
+              {Object.entries(ROTULO).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </Select>
+          </label>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-xs text-muted border-b border-line">
+                <th className="py-1.5">PI</th><th>Itens</th><th className="text-right">SGE orçado</th><th className="text-right">SGE custo atual</th><th className="text-right">SGE custo médio</th>
+                <th className="text-right">SGO orçado MT</th><th className="text-right">SGO realizado MT</th><th className="text-right">Diferença</th><th />
+              </tr></thead>
+              <tbody>
+                {linhas.map(({ s, pi, orcado, realizado, dif }) => (
+                  <tr key={s.pi} className="border-b border-line/60 align-top">
+                    <td className="py-1.5">
+                      <div className="font-semibold">{s.pi}{s.revisao !== null ? <span className="text-muteddim font-normal"> rev {s.revisao}</span> : ""}</div>
+                      <div className="text-xs text-muted">{pi ? `SGO: ${pi.codigo} · ${pi.cliente}` : <span className="text-amber">não encontrado no SGO</span>}</div>
+                      {!s.encontrado && <div className="text-xs text-red">não encontrado no SGE</div>}
+                    </td>
+                    <td className="text-xs">{s.qtd_itens}{s.itens_sem_cadastro ? <div className="text-amber">{s.itens_sem_cadastro} sem cadastro</div> : null}{s.itens_custo_zero ? <div className="text-amber">{s.itens_custo_zero} custo zero</div> : null}</td>
+                    <td className="text-right font-mono text-xs">{brl(s.total_orcado)}</td>
+                    <td className="text-right font-mono text-xs">{brl(s.total_atual)}</td>
+                    <td className="text-right font-mono text-xs">{brl(s.total_medio)}</td>
+                    <td className="text-right font-mono text-xs">{brl(orcado)}</td>
+                    <td className="text-right font-mono text-xs">{brl(realizado)}</td>
+                    <td className={`text-right font-mono text-xs font-semibold ${dif > 0 ? "text-red" : dif < 0 ? "text-green" : ""}`}>{brl(dif)}{orcado ? <div className="font-normal text-muteddim">{((dif / orcado) * 100).toFixed(1)}%</div> : null}</td>
+                    <td className="text-right"><button onClick={() => setAberto(aberto === s.pi ? null : s.pi)} className="btn btn-fantasma btn-sm">{aberto === s.pi ? "Fechar" : "Itens"}</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="text-xs text-muteddim">Diferença = SGE ({ROTULO[base]}) − SGO orçado MT. Vermelho: SGE mais caro.</div>
+          {aberto && (() => {
+            const s = arquivo.pis.find((x) => x.pi === aberto);
+            const its = [...(s?.itens || [])].sort((a, b) => Math.abs((b.total_atual ?? 0) - (b.total_orcado ?? 0)) - Math.abs((a.total_atual ?? 0) - (a.total_orcado ?? 0)));
+            return (
+              <div className="rounded-xl border border-line p-2.5">
+                <div className="font-semibold mb-1.5">PI {aberto} — {its.length} itens (maiores diferenças primeiro)</div>
+                <div className="overflow-x-auto max-h-[420px]">
+                  <table className="w-full text-xs">
+                    <thead><tr className="text-left text-muted border-b border-line"><th className="py-1">Painel</th><th>Código</th><th>Descrição</th><th className="text-right">Qtd</th><th className="text-right">Unit. orçado</th><th className="text-right">Unit. atual</th><th className="text-right">Unit. médio</th><th className="text-right">Total orçado</th><th className="text-right">Total atual</th><th className="text-right">Dif.</th></tr></thead>
+                    <tbody>{its.map((i, k) => {
+                      const d = i.total_atual === null ? null : i.total_atual - i.total_orcado;
+                      return (
+                        <tr key={k} className={`border-b border-line/40 ${i.sem_cadastro || !i.custo_atual_unit ? "bg-amber/5" : ""}`}>
+                          <td className="py-1">{i.painel}{i.nome_painel ? ` · ${i.nome_painel}` : ""}</td><td className="font-mono">{i.codigo}</td>
+                          <td>{i.descricao}{i.sem_cadastro && <span className="text-amber"> (sem cadastro)</span>}</td>
+                          <td className="text-right">{Number(i.quantidade ?? 0).toLocaleString("pt-BR")}</td>
+                          <td className="text-right font-mono">{brl(i.custo_orcado_unit)}</td><td className="text-right font-mono">{brl(i.custo_atual_unit)}</td><td className="text-right font-mono">{brl(i.custo_medio_unit)}</td>
+                          <td className="text-right font-mono">{brl(i.total_orcado)}</td><td className="text-right font-mono">{brl(i.total_atual)}</td>
+                          <td className={`text-right font-mono ${d > 0 ? "text-red" : d < 0 ? "text-green" : ""}`}>{brl(d)}</td>
+                        </tr>
+                      );
+                    })}</tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+        </>
+      )}
     </div>
   );
 }
