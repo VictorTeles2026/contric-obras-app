@@ -142,7 +142,13 @@ function useFecharAoClicarFora(aberto, fechar) {
 export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes = null }) {
   const embutido = !!(piFixo || pisFixos);
   const { dados: pis, carregando: carregandoPis } = useTabela("pis", { order: { coluna: "codigo" } });
-  const { dados: etapasBrutas, recarregar: recarregarEtapas } = useTabela("etapas", { order: { coluna: "created_at" } }); // mesma ordem de inserção do Cronograma
+  const { dados: todasEtapas, recarregar: recarregarEtapas } = useTabela("etapas", { order: { coluna: "created_at" }, incluirRotas: true }); // mesma ordem de inserção do Cronograma
+  // ROTAS: por padrão mostra a que está valendo (pis.rota_ativa_id; vazio = A · Base); dá para ver as outras opções
+  const { dados: rotas } = useTabela("cronograma_rotas", { order: { coluna: "created_at" } });
+  const [rotaVisao, setRotaVisao] = useState({}); // { piId: rotaId | null }
+  const rotaValendo = (piId) => pis.find((p) => p.id === piId)?.rota_ativa_id || null;
+  const rotaVista = (piId) => (piId in rotaVisao ? rotaVisao[piId] : rotaValendo(piId));
+  const etapasBrutas = useMemo(() => todasEtapas.filter((e) => (e.rota_id || null) === rotaVista(e.pi_id)), [todasEtapas, rotaVisao, pis]);
   // macro-etapa = resultado das sub-etapas (datas, %, status)
   const etapas = useMemo(() => consolidarMacros(etapasBrutas), [etapasBrutas]);
   const { dados: recursos } = useTabela("recursos");
@@ -635,6 +641,20 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                           </span>
                         )}
                       </button>
+                      {rotas.some((r) => r.pi_id === pi.id) && (
+                        <div className="shrink-0 ml-2 flex items-center gap-1" title="Opções de cronograma deste PI — a marcada com ✓ é a que está valendo">
+                          {[{ id: null, nome: "A · Base" }, ...rotas.filter((r) => r.pi_id === pi.id)].map((r) => {
+                            const vale = rotaValendo(pi.id) === r.id, vendo = rotaVista(pi.id) === r.id;
+                            return (
+                              <button key={r.id || "base"} onClick={() => setRotaVisao((p) => ({ ...p, [pi.id]: r.id }))} title={vale ? "Rota que está valendo" : `Ver a opção ${r.nome} (não está valendo)`}
+                                className={`text-[11px] rounded-full px-2 py-0.5 border whitespace-nowrap ${vendo ? (vale ? "bg-green text-white border-green" : "bg-navy text-white border-navy") : vale ? "border-green text-green bg-white" : "border-line text-muted bg-white hover:border-navy"}`}>
+                                {vale ? "✓ " : ""}{r.nome}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {rotaVista(pi.id) !== rotaValendo(pi.id) && <span className="shrink-0 ml-2 selo bg-amber/15 text-[#9a5a14]">opção — não está valendo</span>}
                       {meusPis.has(pi.id) && (
                         <button onClick={() => setAtualizandoPi(pi)} title="Atualizar status e % das etapas em que você está alocado"
                           className="shrink-0 ml-2 btn btn-primario btn-sm !py-1.5 whitespace-nowrap">

@@ -139,7 +139,38 @@ export default function CronogramaPage() {
     window.history.replaceState(null, "", url.toString());
   };
 
-  const { dados: etapasBrutas, recarregar: recarregarEtapas } = useTabela("etapas", { order: { coluna: "created_at" } });
+  const { dados: etapasBrutas, recarregar: recarregarEtapas } = useTabela("etapas", { order: { coluna: "created_at" }, incluirRotas: true });
+  // ROTAS: A (base, oficial: etapas sem rota_id) + alternativas B, C... (só existem nesta tela)
+  const { dados: rotas, recarregar: recarregarRotas } = useTabela("cronograma_rotas", { order: { coluna: "created_at" } });
+  const [rotaSelId, setRotaSelId] = useState(null);
+  const [rotaModal, setRotaModal] = useState(null); // "nova" | "editar"
+  const rotasDoPi = rotas.filter((r) => r.pi_id === piAtual?.id);
+  const rotaAtual = rotasDoPi.find((r) => r.id === rotaSelId) || null;
+  useEffect(() => { setRotaSelId(piAtual?.rota_ativa_id || null); }, [piAtual?.id]); // abre na rota que está valendo
+  const rotaCampo = rotaAtual ? { rota_id: rotaAtual.id } : {};
+  const rotaValendoId = piAtual?.rota_ativa_id || null;
+  const rotaNaoValendo = (rotaAtual?.id || null) !== rotaValendoId; // alocação e alertas só na rota que vale
+  const nomeRota = (id) => (id ? rotasDoPi.find((r) => r.id === id)?.nome || "rota" : "A · Base");
+  const tornarValendo = async () => {
+    const alvo = rotaAtual?.id || null;
+    if (!window.confirm(`Tornar "${nomeRota(alvo)}" a rota que está valendo para o resto do sistema (cronograma, RDO, avanço, recursos, alertas e cliente)?\n\nAs alocações de recursos da rota atual (${nomeRota(rotaValendoId)}) passam para as etapas de mesmo nome.`)) return;
+    const { data: sobra, error } = await supabase.rpc("definir_rota_ativa", { p_pi: piAtual.id, p_rota: alvo });
+    if (error) { setErro(/definir_rota_ativa/.test(error.message) ? "rode o script cronograma-rotas-valendo.sql no Supabase." : error.message); return; }
+    registrarLog(usuario, "Trocou a rota que está valendo", `${piAtual.codigo}: ${nomeRota(rotaValendoId)} → ${nomeRota(alvo)}`);
+    avisar(`${nomeRota(alvo)} agora está valendo.${sobra ? ` ${sobra} alocação(ões) ficaram na rota anterior por não haver etapa de mesmo nome — revise em Alocação.` : ""}`, sobra ? "erro" : "sucesso", sobra ? 9000 : 4000);
+    recarregarPis(); recarregarEtapas(); recarregarAlocacoesRecurso();
+  };
+  // etapa comum entre rotas: marca/desmarca todas as de mesmo nome do PI (em todas as rotas)
+  const normNome = (s) => String(s || "").trim().toLowerCase();
+  const toggleComum = async (etapa) => {
+    const v = !etapa.comum_rotas;
+    const ids = etapasBrutas.filter((e) => e.pi_id === etapa.pi_id && normNome(e.nome) === normNome(etapa.nome)).map((e) => e.id);
+    const { error } = await supabase.from("etapas").update({ comum_rotas: v }).in("id", ids);
+    if (error) { setErro(/comum_rotas/.test(error.message) ? "rode o script cronograma-rotas-valendo.sql no Supabase." : error.message); return; }
+    if (v && ids.length > 1) avisar(`Marcada como comum em ${ids.length} rotas. Status e % passam a andar juntos.`);
+    recarregarEtapas();
+  };
+  const temRotas = rotasDoPi.length > 0;
   // macro com sub-etapas = resultado delas (o banco grava o mesmo via gatilho; aqui reflete na hora)
   const etapas = useMemo(() => consolidarMacros(etapasBrutas), [etapasBrutas]);
   const { dados: dependencias, recarregar: recarregarDependencias } = useTabela("etapa_dependencias");
@@ -147,7 +178,7 @@ export default function CronogramaPage() {
   const { dados: solicitacoesPendentes } = useTabela("solicitacoes_alteracao_cronograma", { select: "id,etapa_id,status" });
 
   const porOrdem = (a, b) => (a.ordem ?? 999999) - (b.ordem ?? 999999) || String(a.created_at || "").localeCompare(String(b.created_at || ""));
-  const etapasDoPi = useMemo(() => etapas.filter((e) => e.pi_id === (piAtual && piAtual.id)), [etapas, piAtual]);
+  const etapasDoPi = useMemo(() => etapas.filter((e) => e.pi_id === (piAtual && piAtual.id) && (e.rota_id || null) === (rotaAtual?.id || null)), [etapas, piAtual, rotaAtual]);
   const macroEtapas = etapasDoPi.filter((e) => !e.parent_etapa_id).sort(porOrdem);
   const subDe = (macroId) => etapasDoPi.filter((e) => e.parent_etapa_id === macroId).sort(porOrdem);
   // 3 níveis: 0 = macro-etapa · 1 = sub-etapa · 2 = detalhamento (dentro da sub; tem horário, sem medição)
@@ -186,7 +217,7 @@ export default function CronogramaPage() {
     const t0 = todayISO();
     const proximaOrdem = macroEtapas.length ? Math.max(...macroEtapas.map((e) => e.ordem ?? 0)) + 1 : 0;
     const { error } = await supabase.from("etapas").insert({
-      pi_id: piAtual.id, nome: "Nova macro-etapa", tipo: "campo", ordem: proximaOrdem,
+      pi_id: piAtual.id, nome: "Nova macro-etapa", tipo: "campo", ordem: proximaOrdem, ...rotaCampo,
       data_prevista_inicio: t0, data_prevista_fim: addDias(t0, 7), status: "nao_iniciada", percentual: 0,
     });
     if (error) { setErro(error.message); return; }
@@ -202,11 +233,11 @@ export default function CronogramaPage() {
     // a sub-etapa nova herda as equipes e os recursos definidos na macro
     const fim = addDias(base, 3);
     const { data: nova, error } = await supabase.from("etapas").insert({
-      pi_id: piAtual.id, parent_etapa_id: macroId, nome: detalhe ? "Novo detalhamento" : "Nova sub-etapa", tipo: "campo", ordem: proximaOrdem,
+      pi_id: piAtual.id, parent_etapa_id: macroId, ...rotaCampo, nome: detalhe ? "Novo detalhamento" : "Nova sub-etapa", tipo: "campo", ordem: proximaOrdem,
       data_prevista_inicio: base, data_prevista_fim: fim, status: "nao_iniciada", percentual: 0, areas: macro?.areas || [],
     }).select("id").single();
     if (error) { setErro(error.message); return; }
-    const herdados = irmas.length ? recursosDaMacro(macroId) : [...new Set(alocsDaEtapa(macroId).map((a) => a.recurso_id))];
+    const herdados = rotaAtual ? [] : irmas.length ? recursosDaMacro(macroId) : [...new Set(alocsDaEtapa(macroId).map((a) => a.recurso_id))];
     if (herdados.length) {
       const linhas = herdados.map((rid) => ({ recurso_id: rid, pi_id: piAtual.id, etapa_id: nova.id, modo: "periodo_percentual", periodo_inicio: base, periodo_fim: fim, percentual: 100 }));
       const { error: e2 } = await supabase.from("alocacoes_recurso").insert(linhas);
@@ -494,7 +525,7 @@ export default function CronogramaPage() {
               <Icone nome="editar" className="w-4 h-4" /> Editar PI
             </button>
           )}
-          {editavel && piAtual && (
+          {editavel && piAtual && !rotaAtual && (
             <button onClick={() => setModeloAberto("aplicar")} className="btn btn-contorno btn-sm !py-2" title="Criar as etapas a partir de um modelo pronto">
               <Icone nome="cronograma" className="w-4 h-4" /> Aplicar modelo
             </button>
@@ -507,7 +538,7 @@ export default function CronogramaPage() {
           {editavel && (
             <button onClick={() => setModeloAberto("gerenciar")} className="btn btn-contorno btn-sm !py-2" title="Criar e editar modelos de cronograma para toda a equipe">Modelos</button>
           )}
-          {editavel && piAtual && (
+          {editavel && piAtual && !rotaAtual && (
             <button onClick={() => setIaAberta(true)} className="btn btn-sm !py-2 bg-navy text-white hover:opacity-90" title="Montar ou alterar o cronograma falando ou escrevendo">
               <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg> Assistente IA
             </button>
@@ -517,7 +548,7 @@ export default function CronogramaPage() {
               <Icone nome="lixo" className="w-4 h-4" /> Excluir PI
             </button>
           )}
-          {pode(usuario, "cronograma.base") && piAtual && (
+          {pode(usuario, "cronograma.base") && piAtual && !rotaNaoValendo && (
             <button onClick={salvarCronogramaBase}
               title={piAtual.baseline_definida_em ? `Salvo em ${new Date(piAtual.baseline_definida_em).toLocaleString("pt-BR")} — clique para atualizar` : "Congela a versão atual como referência"}
               className={`btn btn-sm !py-2 sm:ml-auto border ${piAtual.baseline_definida_em ? "border-green/40 text-green bg-green/5 hover:bg-green/10" : "border-amber/50 text-amber bg-amber/5 hover:bg-amber/10"}`}>
@@ -585,6 +616,38 @@ export default function CronogramaPage() {
 
         {piAtual && (
           <>
+            {/* ROTAS do cronograma: A = base (oficial) + alternativas */}
+            <div className="flex flex-wrap items-center gap-1.5 mb-3 rounded-xl border border-line bg-panel/50 px-2.5 py-2">
+              <span className="text-xs font-semibold text-muted mr-1">Rota:</span>
+              <button onClick={() => setRotaSelId(null)} title="Rota base: é a que vale no resto do sistema (cronograma, RDO, recursos, alertas, cliente)"
+                className={`btn btn-sm !py-1 ${!rotaAtual ? "btn-primario" : "btn-contorno"}`}>A · Base{!rotaValendoId && <span className="ml-1 selo !py-0 bg-green text-white">✓ valendo</span>}</button>
+              {rotasDoPi.map((r) => (
+                <button key={r.id} onClick={() => setRotaSelId(r.id)} title={r.descricao || "Rota alternativa"}
+                  className={`btn btn-sm !py-1 ${rotaAtual?.id === r.id ? "!bg-navy !text-white !border-navy" : "btn-contorno"}`}>{r.nome}{rotaValendoId === r.id && <span className="ml-1 selo !py-0 bg-green text-white">✓ valendo</span>}</button>
+              ))}
+              {editavel && <button onClick={() => setRotaModal("nova")} className="btn btn-fantasma btn-sm !py-1 !text-cyan">+ Nova rota</button>}
+              {editavel && temRotas && rotaNaoValendo && <button onClick={tornarValendo} className="btn btn-sm !py-1 border border-green/50 text-green bg-green/5 hover:bg-green/10">Tornar esta a rota valendo</button>}
+              {rotaAtual && editavel && <>
+                <button onClick={() => setRotaModal("editar")} className="btn btn-fantasma btn-sm !py-1">Renomear</button>
+                <button onClick={async () => {
+                  if (!rotaNaoValendo) { setErro("Esta rota está valendo. Torne outra rota a valendo antes de excluí-la."); return; }
+                  if (!window.confirm(`Excluir a ${rotaAtual.nome} e todas as etapas dela? A rota base não é afetada.`)) return;
+                  const { error } = await supabase.from("cronograma_rotas").delete().eq("id", rotaAtual.id);
+                  if (error) { setErro(error.message); return; }
+                  registrarLog(usuario, "Excluiu rota de cronograma", `${piAtual.codigo} — ${rotaAtual.nome}`);
+                  setRotaSelId(null); recarregarRotas(); recarregarEtapas(); recarregarDependencias();
+                }} className="btn btn-fantasma btn-sm !py-1 !text-red">Excluir rota</button>
+              </>}
+              {temRotas && <span className="w-full text-[11px] text-muted">{rotaNaoValendo
+                ? `Opção que NÃO está valendo: aparece aqui e como alternativa nas telas de visualização, mas não entra no avanço, RDO, alertas, recursos nem no portal do cliente. Alocação e alertas ficam só na rota que vale (${nomeRota(rotaValendoId)}).`
+                : "Esta é a rota que está valendo para o resto do sistema."} Marque "Comum" nas etapas iguais entre as rotas para o status e o % andarem juntos.{rotaAtual?.descricao ? ` · ${rotaAtual.descricao}` : ""}</span>}
+            </div>
+            {rotaModal && (
+              <ModalRota modo={rotaModal} rota={rotaModal === "editar" ? rotaAtual : null} pi={piAtual} rotasDoPi={rotasDoPi} usuario={usuario}
+                etapasBrutas={etapasBrutas} dependencias={dependencias}
+                onFechar={() => setRotaModal(null)}
+                onSalvo={(id) => { setRotaModal(null); recarregarRotas(); recarregarEtapas(); recarregarDependencias(); if (id) setRotaSelId(id); }} />
+            )}
             <div className="flex flex-wrap items-center gap-3 mb-3">
               {editavel && (
                 <button onClick={addMacroEtapa} className="btn btn-contorno btn-sm !border-cyan !text-cyan hover:!bg-cyan/5">
@@ -652,7 +715,7 @@ export default function CronogramaPage() {
             )}
             {periodosAberto && piAtual && <ModalPeriodosCliente pi={piAtual} usuario={usuario} onFechar={() => setPeriodosAberto(false)} onSalvo={recarregarPis} />}
         {depExterna && (
-          <ModalDepExterna destino={depExterna} piAtual={piAtual} pis={pis} etapas={etapas}
+          <ModalDepExterna destino={depExterna} piAtual={piAtual} pis={pis} etapas={etapas.filter((e) => !e.rota_id)}
             jaTem={dependencias.filter((d) => d.etapa_id === depExterna.id).map((d) => d.depende_de_etapa_id)}
             onFechar={() => setDepExterna(null)} onEscolher={async (origemId) => { await criarDependencia(origemId, depExterna.id); setDepExterna(null); }} />
         )}
@@ -679,7 +742,7 @@ export default function CronogramaPage() {
                     anchorRef={(el) => { anchorRefs.current[macro.id] = el; }}
                     onCreateDependency={criarDependencia} dragOverId={dragOverId} setDragOverId={setDragOverId}
                     onReordenar={reordenarEtapa} dragOverRowId={dragOverRowId} setDragOverRowId={setDragOverRowId}
-                    onToggleArea={toggleArea} recursos={recursos} onToggleRecurso={toggleRecursoNaEtapa}
+                    onToggleArea={toggleArea} recursos={recursos} onToggleRecurso={toggleRecursoNaEtapa} alternativa={rotaNaoValendo} temRotas={temRotas} onToggleComum={toggleComum}
                     alocs={subDe(macro.id).length ? recursosDaMacro(macro.id).map((rid) => ({ recurso_id: rid, etapa_id: macro.id })) : alocsDaEtapa(macro.id)}
                     subs={subDe(macro.id)}
                   />
@@ -692,7 +755,7 @@ export default function CronogramaPage() {
                         anchorRef={(el) => { anchorRefs.current[sub.id] = el; }}
                         onCreateDependency={criarDependencia} dragOverId={dragOverId} setDragOverId={setDragOverId}
                         onReordenar={reordenarEtapa} dragOverRowId={dragOverRowId} setDragOverRowId={setDragOverRowId}
-                        onToggleArea={toggleArea} recursos={recursos} onToggleRecurso={toggleRecursoNaEtapa}
+                        onToggleArea={toggleArea} recursos={recursos} onToggleRecurso={toggleRecursoNaEtapa} alternativa={rotaNaoValendo} temRotas={temRotas} onToggleComum={toggleComum}
                         alocs={subDe(sub.id).length ? recursosDaMacro(sub.id).map((rid) => ({ recurso_id: rid, etapa_id: sub.id })) : alocsDaEtapa(sub.id)}
                         subs={subDe(sub.id)} nivel={1}
                       />
@@ -705,7 +768,7 @@ export default function CronogramaPage() {
                               anchorRef={(el) => { anchorRefs.current[det.id] = el; }}
                               onCreateDependency={criarDependencia} dragOverId={dragOverId} setDragOverId={setDragOverId}
                               onReordenar={reordenarEtapa} dragOverRowId={dragOverRowId} setDragOverRowId={setDragOverRowId}
-                              onToggleArea={toggleArea} recursos={recursos} alocs={alocsDaEtapa(det.id)} onToggleRecurso={toggleRecursoNaEtapa}
+                              onToggleArea={toggleArea} recursos={recursos} alocs={alocsDaEtapa(det.id)} onToggleRecurso={toggleRecursoNaEtapa} alternativa={rotaNaoValendo} temRotas={temRotas} onToggleComum={toggleComum}
                             />
                           ))}
                           {editavel && (
@@ -892,7 +955,7 @@ function PainelAlertasEtapa({ etapa, editavel, alocs, recursos, onSalvar }) {
 }
 const isoParaBR = (iso) => iso.slice(0, 10).split("-").reverse().join("/");
 
-function EtapaRow({ nivel = 0, subs = [], etapa, editavel, onChange, onDelete, deps, libera = [], onDepExterna, onRemoverDep, anchorRef, onCreateDependency, dragOverId, setDragOverId, onReordenar, dragOverRowId, setDragOverRowId, onToggleArea, recursos, alocs, onToggleRecurso }) {
+function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel = 0, subs = [], etapa, editavel, onChange, onDelete, deps, libera = [], onDepExterna, onRemoverDep, anchorRef, onCreateDependency, dragOverId, setDragOverId, onReordenar, dragOverRowId, setDragOverRowId, onToggleArea, recursos, alocs, onToggleRecurso }) {
   const [confirmarExclusao, setConfirmarExclusao] = useState(false);
   const [equipeAberta, setEquipeAberta] = useState(false);
   const [alocAberta, setAlocAberta] = useState(false);
@@ -1056,7 +1119,7 @@ function EtapaRow({ nivel = 0, subs = [], etapa, editavel, onChange, onDelete, d
         </PainelSuspenso>
       </div>
 
-      <div className="relative" ref={alocRef}>
+      {!alternativa && <div className="relative" ref={alocRef}>
         <button onClick={() => { setAlocAberta((v) => !v); setEquipeAberta(false); }} aria-expanded={alocAberta}
           className={`btn btn-sm !px-2.5 border ${alocs.length ? "border-cyan/40 text-cyan bg-cyan/5" : "border-line text-muted bg-white"}`}>
           Alocação{alocs.length > 0 ? ` (${new Set(alocs.map((a) => a.recurso_id)).size})` : ""} ▾
@@ -1071,9 +1134,9 @@ function EtapaRow({ nivel = 0, subs = [], etapa, editavel, onChange, onDelete, d
               </label>
             ))}
         </PainelSuspenso>
-      </div>
+      </div>}
 
-      <div className="relative" ref={alertaRef}>
+      {!alternativa && <div className="relative" ref={alertaRef}>
         <button onClick={() => { setAlertaAberto((v) => !v); setEquipeAberta(false); setAlocAberta(false); }} aria-expanded={alertaAberto}
           title={qtdAlertas ? `Alertas: ${datasAlertaEtapa(etapa).map((a) => `${a.dias}d antes do ${a.ref}`).join(", ")}` : "Programar alertas de prazo por e-mail"}
           className={`btn btn-sm !px-2.5 border ${qtdAlertas ? "!bg-[#E8590C] !border-[#E8590C] !text-white font-bold shadow-sm" : "border-line text-muted bg-white"}`}>
@@ -1083,8 +1146,14 @@ function EtapaRow({ nivel = 0, subs = [], etapa, editavel, onChange, onDelete, d
           <PainelAlertasEtapa etapa={etapa} editavel={editavel} alocs={alocs} recursos={recursos}
             onSalvar={(alertas) => onChange(etapa.id, { alertas })} />
         </PainelSuspenso>
-      </div>
+      </div>}
 
+      {temRotas && (
+        <label title="Etapa comum entre as rotas: status e % ficam iguais nas etapas de mesmo nome das outras rotas (inclusive quando o avanço vem do RDO)"
+          className={`flex items-center gap-1.5 text-xs cursor-pointer whitespace-nowrap px-2 py-1.5 rounded-lg border ${etapa.comum_rotas ? "border-navy/40 text-navy bg-navy/5 font-semibold" : "border-line text-muted bg-white"}`}>
+          <input type="checkbox" className="accent-navy" checked={!!etapa.comum_rotas} disabled={!editavel} onChange={() => onToggleComum?.(etapa)} /> Comum
+        </label>
+      )}
       {nivel < 2 && <div className="flex items-center gap-1.5">
         <label className={`flex items-center gap-1.5 text-xs cursor-pointer whitespace-nowrap px-2 py-1.5 rounded-lg border ${etapa.medicao ? "border-[#8E5CD9]/40 text-[#8E5CD9] bg-[#8E5CD9]/5" : "border-line text-muted bg-white"}`}>
           <input type="checkbox" className="accent-[#8E5CD9]" checked={!!etapa.medicao} disabled={!editavel} onChange={(e) => onChange(etapa.id, { medicao: e.target.checked })} />
@@ -1523,6 +1592,76 @@ function ModalPeriodosCliente({ pi, usuario, onFechar, onSalvo }) {
           </div>}
         </div>}
         <button onClick={() => setLista((x) => [...x, { tipo: "parada", inicio: "", fim: "", descricao: "" }])} className="btn btn-contorno btn-sm self-start">+ Adicionar período</button>
+      </div>
+    </Modal>
+  );
+}
+// Nova rota (do zero ou copiando a base / outra rota) e renomear
+const CAMPOS_FORA_DA_COPIA = ["id", "created_at", "updated_at", "rota_id", "parent_etapa_id", "calculada", "datasInvalidas", "nivel", "percentual_atualizado_em", "rota_inativa"];
+function ModalRota({ modo, rota, pi, rotasDoPi, usuario, etapasBrutas, dependencias, onFechar, onSalvo }) {
+  const { avisar } = useToast();
+  const letras = "BCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const proxima = letras.split("").find((l) => !rotasDoPi.some((r) => r.nome.trim().toUpperCase().startsWith(`ROTA ${l}`))) || String(rotasDoPi.length + 2);
+  const [nome, setNome] = useState(rota?.nome || `Rota ${proxima}`);
+  const [descricao, setDescricao] = useState(rota?.descricao || "");
+  const [origem, setOrigem] = useState("base"); // "zero" | "base" | id de rota
+  const [salvando, setSalvando] = useState(false);
+  const salvar = async () => {
+    setSalvando(true);
+    try {
+      if (modo === "editar") {
+        const { error } = await supabase.from("cronograma_rotas").update({ nome: nome.trim(), descricao: descricao.trim() || null }).eq("id", rota.id);
+        if (error) throw error;
+        avisar("Rota atualizada."); onSalvo(rota.id); return;
+      }
+      const { data: nova, error } = await supabase.from("cronograma_rotas")
+        .insert({ pi_id: pi.id, nome: nome.trim(), descricao: descricao.trim() || null, copiada_de: origem === "zero" ? null : origem, criada_por: usuario.id }).select("id").single();
+      if (error) throw new Error(/cronograma_rotas/.test(error.message) ? "rode o script cronograma-rotas.sql no Supabase." : error.message);
+      let qtd = 0;
+      if (origem !== "zero") {
+        const fonte = etapasBrutas.filter((e) => e.pi_id === pi.id && (e.rota_id || null) === (origem === "base" ? null : origem));
+        const mapa = {};
+        const limpar = (e) => { const c = { ...e }; CAMPOS_FORA_DA_COPIA.forEach((k) => delete c[k]); return c; };
+        // copia nível por nível (macro → sub → detalhamento), ligando cada item ao pai copiado
+        let nivel = fonte.filter((e) => !e.parent_etapa_id);
+        for (let n = 0; n < 4 && nivel.length; n++) {
+          const linhas = nivel.map((e) => ({ ...limpar(e), rota_id: nova.id, parent_etapa_id: e.parent_etapa_id ? mapa[e.parent_etapa_id] : null }));
+          const { data: criadas, error: e2 } = await supabase.from("etapas").insert(linhas).select("id");
+          if (e2) throw e2;
+          nivel.forEach((e, i) => { mapa[e.id] = criadas[i].id; });
+          qtd += criadas.length;
+          const ids = new Set(nivel.map((e) => e.id));
+          nivel = fonte.filter((e) => ids.has(e.parent_etapa_id));
+        }
+        // dependências entre etapas da própria rota de origem
+        const deps = dependencias.filter((d) => mapa[d.etapa_id] && mapa[d.depende_de_etapa_id]).map((d) => ({ etapa_id: mapa[d.etapa_id], depende_de_etapa_id: mapa[d.depende_de_etapa_id] }));
+        if (deps.length) { const { error: e3 } = await supabase.from("etapa_dependencias").insert(deps); if (e3) throw e3; }
+      }
+      registrarLog(usuario, "Criou rota de cronograma", `${pi.codigo} — ${nome.trim()} (${origem === "zero" ? "do zero" : origem === "base" ? "cópia da base" : `cópia de ${rotasDoPi.find((r) => r.id === origem)?.nome}`}, ${qtd} etapas)`);
+      avisar(`${nome.trim()} criada${qtd ? ` com ${qtd} etapas` : ""}.`);
+      onSalvo(nova.id);
+    } catch (e) { avisar(`Não foi possível salvar: ${e.message}`, "erro", 8000); }
+    setSalvando(false);
+  };
+  return (
+    <Modal titulo={modo === "editar" ? `Renomear ${rota?.nome}` : `Nova rota — ${pi.codigo}`} onFechar={onFechar} largura="max-w-lg"
+      rodape={<>
+        <button onClick={onFechar} className="btn btn-fantasma">Cancelar</button>
+        <button onClick={salvar} disabled={salvando || !nome.trim()} className="btn btn-primario">{salvando ? <><Spinner /> Salvando...</> : modo === "editar" ? "Salvar" : "Criar rota"}</button>
+      </>}>
+      <div className="flex flex-col gap-3">
+        <Campo rotulo="Nome"><input value={nome} onChange={(e) => setNome(e.target.value)} className="input" maxLength={40} /></Campo>
+        <Campo rotulo="Situação em que se aplica (opcional)"><input value={descricao} onChange={(e) => setDescricao(e.target.value)} className="input" placeholder="Ex: se a parada do cliente for adiada para março" /></Campo>
+        {modo === "nova" && (
+          <Campo rotulo="Começar a partir de">
+            <select value={origem} onChange={(e) => setOrigem(e.target.value)} className="input">
+              <option value="base">Cópia da rota A · Base</option>
+              {rotasDoPi.map((r) => <option key={r.id} value={r.id}>Cópia da {r.nome}</option>)}
+              <option value="zero">Do zero (vazia)</option>
+            </select>
+          </Campo>
+        )}
+        {modo === "nova" && origem !== "zero" && <div className="text-xs text-muted">Copia etapas, sub-etapas, detalhamentos, datas, status, equipes e dependências internas. Alocações de recursos e dependências com outros PIs não são copiadas.</div>}
       </div>
     </Modal>
   );

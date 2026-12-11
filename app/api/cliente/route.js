@@ -78,9 +78,10 @@ export const GET = rotaSegura(async (req) => {
       }
     }
     if (a.ver_linha_tempo) {
-      const { data: etapas } = await admin.from("etapas")
-        // mesmos campos usados no PDF/Excel do cronograma da Contric (responsável e ordem de criação inclusos)
-        .select("id,nome,parent_etapa_id,ordem,created_at,status,percentual,data_prevista_inicio,data_prevista_fim,responsavel_texto").eq("pi_id", pi.id);
+      // mesmos campos usados no PDF/Excel do cronograma da Contric (responsável e ordem de criação inclusos); só a rota base
+      const campos = "id,nome,parent_etapa_id,ordem,created_at,status,percentual,data_prevista_inicio,data_prevista_fim,responsavel_texto";
+      let { data: etapas, error: eRota } = await admin.from("etapas").select(campos).eq("pi_id", pi.id).eq("rota_inativa", false);
+      if (eRota) ({ data: etapas } = await admin.from("etapas").select(campos).eq("pi_id", pi.id)); // banco ainda sem cronograma-rotas.sql
       obra.etapas = etapas || [];
     }
     obra._peso = Number(pi.valor_contrato) || 0; // uso interno (ponderação); não vai para o portal

@@ -97,7 +97,7 @@ async function resumoDiario(admin) {
     todas(() => admin.from("apontamentos_horas").select("id,pi_id,usuario_id,entrada,saida,data,status,created_at").gte("data", desde).order("id")),
     todas(() => admin.from("ocorrencias").select("id,pi_id,rdo_id,status,registrado_por,categoria,created_at").gte("created_at", `${desde}T00:00:00`).order("id")),
     todas(() => admin.from("solicitacoes_alteracao_cronograma").select("id,etapa_id,status").order("id")),
-    todas(() => admin.from("etapas").select("*").order("id")),
+    todas(() => admin.from("etapas").select("*").order("id")).then((r) => ({ ...r, data: (r.data || []).filter((e) => !e.rota_inativa) })), // só a rota que está valendo
   ]).then((rs) => rs.map((r) => r.data || []));
 
   const codigo = (id) => pis.find((p) => p.id === id)?.codigo || "?";
@@ -442,7 +442,7 @@ async function rotinaTransfer(admin, { apagar }) {
 async function fotoAvancoDiario(admin) {
   const [pis, etapas] = await Promise.all([
     admin.from("pis").select("id,pi_pai_id").then((r) => r.data || []),
-    todas(() => admin.from("etapas").select("id,pi_id,parent_etapa_id,status,percentual,data_prevista_inicio,data_prevista_fim").order("id")).then((r) => r.data || []),
+    todas(() => admin.from("etapas").select("*").order("id")).then((r) => (r.data || []).filter((e) => !e.rota_inativa)), // só a rota que está valendo
   ]);
   const ets = consolidarMacros(etapas);
   const media = (ids) => {

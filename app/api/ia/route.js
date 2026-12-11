@@ -78,7 +78,7 @@ export const POST = rotaSegura(async (req) => {
 
   const [{ data: pi }, { data: etapas }, { data: deps }, { data: recursos }, { data: alocs }, { data: cfgEquipes }] = await Promise.all([
     admin.from("pis").select("id,codigo,cliente,projeto").eq("id", piId).maybeSingle(),
-    admin.from("etapas").select("*").eq("pi_id", piId),
+    admin.from("etapas").select("*").eq("pi_id", piId).then((r) => ({ ...r, data: (r.data || []).filter((e) => !e.rota_inativa) })), // só a rota que está valendo
     admin.from("etapa_dependencias").select("etapa_id,depende_de_etapa_id"),
     admin.from("recursos").select("id,nome,tipo,ativo,equipes"),
     admin.from("alocacoes_recurso").select("recurso_id,etapa_id").eq("pi_id", piId),
