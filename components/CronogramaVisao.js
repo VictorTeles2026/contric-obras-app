@@ -552,8 +552,31 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
             ))}
           </div>
         )}
+        {pisSelecionados.length > 0 && rotas.some((r) => pisSelecionados.some((p) => p.id === r.pi_id)) && (() => {
+          const nomes = [...new Set(rotas.filter((r) => pisSelecionados.some((p) => p.id === r.pi_id)).map((r) => r.nome))].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
+          const alternativas = pisSelecionados.filter((p) => rotaVista(p.id) !== rotaValendo(p.id));
+          const aplicar = (nome) => setRotaVisao(nome === "__valendo" ? {} : Object.fromEntries(pisSelecionados.map((p) => {
+            const r = nome === "__base" ? null : rotas.find((x) => x.pi_id === p.id && x.nome === nome);
+            return [p.id, r === undefined ? rotaValendo(p.id) : r ? r.id : null];
+          })));
+          return (
+            <div className={`flex flex-wrap items-center gap-2 mb-2 rounded-xl px-3 py-2 border ${alternativas.length ? "border-[#E8590C] bg-[#E8590C]/10" : "border-line bg-panel/50"}`}>
+              <span className="text-xs font-semibold text-muted">Rota exibida:</span>
+              <Select value="" onChange={(e) => e.target.value && aplicar(e.target.value)} className="input !w-auto !py-1 !text-sm" aria-label="Escolher a rota exibida">
+                <option value="">Escolher…</option>
+                <option data-fixo value="__valendo">✓ A que está valendo (padrão)</option>
+                <option data-fixo value="__base">A · Base</option>
+                {nomes.map((n) => <option key={n} value={n}>{n}</option>)}
+              </Select>
+              {alternativas.length > 0
+                ? <span className="text-sm font-bold text-[#E8590C]">⚠ ROTA ALTERNATIVA em {alternativas.map((p) => p.codigo).join(", ")} — não é a que está valendo</span>
+                : <span className="text-xs text-green font-semibold">✓ Mostrando a rota que está valendo</span>}
+              <span className="text-[11px] text-muted w-full">Também dá para trocar a rota de cada PI nos botões do cabeçalho dele. Se a rota escolhida não existir num PI, ele continua na que está valendo.</span>
+            </div>
+          );
+        })()}
         {modoVisao === "gantt" && pisSelecionados.length > 0 && (
-          <GanttVisao pis={pisSelecionados} todosPis={pis} etapas={etapasDosPis} />
+          <GanttVisao pis={pisSelecionados} todosPis={pis} etapas={etapasDosPis} rotaAlt={(piId) => (rotaVista(piId) !== rotaValendo(piId) ? rotas.find((r) => r.id === rotaVista(piId))?.nome || "A · Base" : null)} />
         )}
         {modoVisao !== "gantt" && pisSelecionados.length > 0 && (
           <div className="cartao px-3 py-2.5 mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 sticky top-[calc(3.5rem+env(safe-area-inset-top))] md:top-0 z-30">
@@ -661,14 +684,14 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                             const vale = rotaValendo(pi.id) === r.id, vendo = rotaVista(pi.id) === r.id;
                             return (
                               <button key={r.id || "base"} onClick={() => setRotaVisao((p) => ({ ...p, [pi.id]: r.id }))} title={vale ? "Rota que está valendo" : `Ver a opção ${r.nome} (não está valendo)`}
-                                className={`text-[11px] rounded-full px-2 py-0.5 border whitespace-nowrap ${vendo ? (vale ? "bg-green text-white border-green" : "bg-navy text-white border-navy") : vale ? "border-green text-green bg-white" : "border-line text-muted bg-white hover:border-navy"}`}>
+                                className={`text-[11px] rounded-full px-2 py-0.5 border whitespace-nowrap ${vendo ? (vale ? "bg-green text-white border-green" : "bg-[#E8590C] text-white border-[#E8590C]") : vale ? "border-green text-green bg-white" : "border-[#E8590C]/50 text-[#E8590C] bg-white hover:bg-[#E8590C]/10"}`}>
                                 {vale ? "✓ " : ""}{r.nome}
                               </button>
                             );
                           })}
                         </div>
                       )}
-                      {rotaVista(pi.id) !== rotaValendo(pi.id) && <span className="shrink-0 ml-2 selo bg-amber/15 text-[#9a5a14]">opção — não está valendo</span>}
+                      {rotaVista(pi.id) !== rotaValendo(pi.id) && <span className="shrink-0 ml-2 selo !bg-[#E8590C] !text-white font-bold">ROTA ALTERNATIVA — não está valendo</span>}
                       {meusPis.has(pi.id) && (
                         <button onClick={() => setAtualizandoPi(pi)} title="Atualizar status e % das etapas em que você está alocado"
                           className="shrink-0 ml-2 btn btn-primario btn-sm !py-1.5 whitespace-nowrap">
@@ -1033,7 +1056,7 @@ function SelecionarPisModal({ pis, selecionados, onConfirmar, onCancelar }) {
 // fins de semana sombreados, faixas de parada/shutdown do cliente e setas de dependência (fim → início).
 const ESCALAS_GANTT = [["dia", "Dias", 30], ["semana", "Semanas", 12], ["mes", "Meses", 4]];
 const DIA_G = 86400000;
-function GanttVisao({ pis, todosPis, etapas }) {
+function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
   const { dados: deps } = useTabela("etapa_dependencias");
   const [escalaG, setEscalaG] = useState("semana");
   const [fechados, setFechados] = useState({}); // ids de etapas recolhidas
@@ -1136,13 +1159,14 @@ function GanttVisao({ pis, todosPis, etapas }) {
               const a = x(l.ini), b = x(l.fim, true), marco = l.tipo === "etapa" && !l.resumo && l.ini && l.ini === l.fim && /marco|entrega|libera/i.test(l.nome);
               const cor = l.tipo === "pi" ? "#0B2545" : l.resumo ? "#1d3557" : STATUS_ETAPA[l.e?.status]?.barra || "#0B84A5";
               return (
-                <div key={l.id} className={`flex border-b border-line/50 ${l.tipo === "pi" ? "bg-panel" : "hover:bg-cyan/5"}`} style={{ height: LINHA }}>
+                <div key={l.id} className={`flex border-b border-line/50 ${l.tipo === "pi" ? "bg-panel" : "hover:bg-cyan/5"}`} style={{ height: LINHA, boxShadow: rotaAlt(l.pi.id) ? "inset 4px 0 0 #E8590C" : undefined }}>
                   <div className={`sticky left-0 z-20 border-r border-line grid items-center px-2 text-xs ${l.tipo === "pi" ? "bg-panel font-bold" : "bg-white"}`}
                     style={{ width: COLS, gridTemplateColumns: "44px 1fr 62px 62px 40px 38px" }}>
                     <span className="font-mono text-[10px] text-muteddim truncate">{l.edt}</span>
                     <span className={`truncate flex items-center gap-1 ${l.resumo ? "font-semibold" : ""}`} style={{ paddingLeft: Math.max(0, l.nivel) * 14 }} title={l.nome}>
                       {l.resumo ? <button onClick={() => alternar(l.id)} className="w-3.5 text-cyan shrink-0" aria-label={fechados[l.id] ? "Expandir" : "Recolher"}>{fechados[l.id] ? "▸" : "▾"}</button> : <span className="w-3.5 shrink-0" />}
                       <span className="truncate">{l.nome}</span>
+                      {l.tipo === "pi" && rotaAlt(l.pi.id) && <span className="shrink-0 text-[10px] font-bold rounded px-1.5 bg-[#E8590C] text-white">ALTERNATIVA · {rotaAlt(l.pi.id)}</span>}
                       {l.e?.hora_inicio && <span className="text-[10px] text-muteddim shrink-0">{String(l.e.hora_inicio).slice(0, 5)}–{String(l.e.hora_fim || "").slice(0, 5)}</span>}
                     </span>
                     <span className="font-mono text-[10px]">{fmt(l.ini)}</span>

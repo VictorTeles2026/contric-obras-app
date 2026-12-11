@@ -623,7 +623,7 @@ export default function CronogramaPage() {
                 className={`btn btn-sm !py-1 ${!rotaAtual ? "btn-primario" : "btn-contorno"}`}>A · Base{!rotaValendoId && <span className="ml-1 selo !py-0 bg-green text-white">✓ valendo</span>}</button>
               {rotasDoPi.map((r) => (
                 <button key={r.id} onClick={() => setRotaSelId(r.id)} title={r.descricao || "Rota alternativa"}
-                  className={`btn btn-sm !py-1 ${rotaAtual?.id === r.id ? "!bg-navy !text-white !border-navy" : "btn-contorno"}`}>{r.nome}{rotaValendoId === r.id && <span className="ml-1 selo !py-0 bg-green text-white">✓ valendo</span>}</button>
+                  className={`btn btn-sm !py-1 ${rotaAtual?.id === r.id ? (rotaValendoId === r.id ? "!bg-green !text-white !border-green" : "!bg-[#E8590C] !text-white !border-[#E8590C]") : rotaValendoId === r.id ? "btn-contorno" : "btn-contorno !border-[#E8590C]/50 !text-[#E8590C]"}`}>{r.nome}{rotaValendoId === r.id && <span className="ml-1 selo !py-0 bg-green text-white">✓ valendo</span>}</button>
               ))}
               {editavel && <button onClick={() => setRotaModal("nova")} className="btn btn-fantasma btn-sm !py-1 !text-cyan">+ Nova rota</button>}
               {editavel && temRotas && rotaNaoValendo && <button onClick={tornarValendo} className="btn btn-sm !py-1 border border-green/50 text-green bg-green/5 hover:bg-green/10">Tornar esta a rota valendo</button>}
@@ -638,6 +638,7 @@ export default function CronogramaPage() {
                   setRotaSelId(null); recarregarRotas(); recarregarEtapas(); recarregarDependencias();
                 }} className="btn btn-fantasma btn-sm !py-1 !text-red">Excluir rota</button>
               </>}
+              {temRotas && rotaNaoValendo && <span className="w-full text-sm font-bold text-white bg-[#E8590C] rounded-lg px-3 py-1.5">⚠ ROTA ALTERNATIVA — você está editando {nomeRota(rotaAtual?.id || null)}, que não é a rota que está valendo ({nomeRota(rotaValendoId)}).</span>}
               {temRotas && <span className="w-full text-[11px] text-muted">{rotaNaoValendo
                 ? `Opção que NÃO está valendo: aparece aqui e como alternativa nas telas de visualização, mas não entra no avanço, RDO, alertas, recursos nem no portal do cliente. Alocação e alertas ficam só na rota que vale (${nomeRota(rotaValendoId)}).`
                 : "Esta é a rota que está valendo para o resto do sistema."} Marque "Comum" nas etapas iguais entre as rotas para o status e o % andarem juntos.{rotaAtual?.descricao ? ` · ${rotaAtual.descricao}` : ""}</span>}
