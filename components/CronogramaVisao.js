@@ -154,6 +154,9 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
   const { dados: recursos } = useTabela("recursos");
   const { dados: alocacoesRecurso } = useTabela("alocacoes_recurso");
   const [selecionarAberto, setSelecionarAberto] = useState(false);
+  // visualização: convencional (linha do tempo) ou Gantt — a escolha fica guardada neste navegador
+  const [modoVisao, setModoVisao] = useState("convencional");
+  useEffect(() => { try { const m = localStorage.getItem("contric:modoCronograma"); if (m) setModoVisao(m); } catch { /* sem armazenamento */ } }, []);
   const [qrPi, setQrPi] = useState(null); // PI com o QR Code aberto (ver / PDF / imprimir)
   const [piIds, setPiIds] = useState([]);
   // na primeira carga já mostra os PIs ativos (antes a tela abria vazia)
@@ -542,6 +545,17 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
         )}
 
         {pisSelecionados.length > 0 && (
+          <div className="flex items-center gap-1 mb-2" role="group" aria-label="Tipo de visualização">
+            {[["convencional", "Convencional"], ["gantt", "Gantt"]].map(([v, l]) => (
+              <button key={v} onClick={() => { setModoVisao(v); try { localStorage.setItem("contric:modoCronograma", v); } catch { /* sem armazenamento */ } }}
+                className={`btn btn-sm !py-1.5 ${modoVisao === v ? "btn-primario" : "btn-contorno"}`}>{l}</button>
+            ))}
+          </div>
+        )}
+        {modoVisao === "gantt" && pisSelecionados.length > 0 && (
+          <GanttVisao pis={pisSelecionados} todosPis={pis} etapas={etapasDosPis} />
+        )}
+        {modoVisao !== "gantt" && pisSelecionados.length > 0 && (
           <div className="cartao px-3 py-2.5 mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 sticky top-[calc(3.5rem+env(safe-area-inset-top))] md:top-0 z-30">
             {/* período visível */}
             <div className="flex items-center gap-1" role="group" aria-label="Período visível">
@@ -573,7 +587,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
           </div>
         )}
 
-        {pisSelecionados.length > 0 && (
+        {modoVisao !== "gantt" && pisSelecionados.length > 0 && (
           <div ref={rolagemRef} onScroll={(e) => setRolagem(e.currentTarget.scrollLeft)}
             className="cartao overflow-auto rolagem-linha-tempo overscroll-contain"
             style={{ maxHeight: "max(360px, calc(100dvh - 230px))" }}>
@@ -1010,5 +1024,163 @@ function SelecionarPisModal({ pis, selecionados, onConfirmar, onCancelar }) {
         {resultados.length === 0 && <div className="text-sm text-muteddim text-center py-6">Nenhum PI encontrado.</div>}
       </div>
     </Modal>
+  );
+}
+
+// ======================= GANTT =======================
+// Tabela (EDT, nome, início, término, duração, %) + barras na escala de tempo, com barras-resumo
+// nas macro/sub-etapas que têm itens dentro, progresso dentro da barra, marcos (1 dia), linha de hoje,
+// fins de semana sombreados, faixas de parada/shutdown do cliente e setas de dependência (fim → início).
+const ESCALAS_GANTT = [["dia", "Dias", 30], ["semana", "Semanas", 12], ["mes", "Meses", 4]];
+const DIA_G = 86400000;
+function GanttVisao({ pis, todosPis, etapas }) {
+  const { dados: deps } = useTabela("etapa_dependencias");
+  const [escalaG, setEscalaG] = useState("semana");
+  const [fechados, setFechados] = useState({}); // ids de etapas recolhidas
+  const pxDia = ESCALAS_GANTT.find(([v]) => v === escalaG)[2];
+  const LINHA = 26, COLS = 470;
+  const ord = (a, b) => (a.ordem ?? 999999) - (b.ordem ?? 999999) || String(a.created_at || "").localeCompare(String(b.created_at || ""));
+  // linhas: PI (resumo) → macro → sub → detalhamento, com numeração EDT
+  const linhas = [];
+  pis.forEach((pi, ip) => {
+    const doPi = etapas.filter((e) => e.pi_id === pi.id);
+    const filhos = (id) => doPi.filter((e) => (e.parent_etapa_id || null) === id).sort(ord);
+    const ini = doPi.map((e) => e.data_prevista_inicio).filter(Boolean).sort()[0];
+    const fim = doPi.map((e) => e.data_prevista_fim).filter(Boolean).sort().pop();
+    linhas.push({ tipo: "pi", id: `pi-${pi.id}`, nome: `${pi.codigo} — ${pi.cliente}${pi.projeto ? ` · ${pi.projeto}` : ""}`, edt: String(ip + 1),
+      ini, fim, pct: avancoPonderado(doPi) ?? 0, resumo: true, nivel: -1, pi });
+    const desce = (id, prefixo, nivel) => filhos(id).forEach((e, k) => {
+      const edt = `${prefixo}.${k + 1}`, fs = filhos(e.id);
+      linhas.push({ tipo: "etapa", id: e.id, e, nome: e.nome, edt, ini: e.data_prevista_inicio, fim: e.data_prevista_fim, pct: e.status === "concluida" ? 100 : e.percentual || 0, resumo: fs.length > 0, nivel, pi });
+      if (fs.length && !fechados[e.id]) desce(e.id, edt, nivel + 1);
+    });
+    if (!fechados[`pi-${pi.id}`]) desce(null, String(ip + 1), 0);
+  });
+  const datas = linhas.flatMap((l) => [l.ini, l.fim]).filter(Boolean).map((d) => tsLocal(d)).filter((x) => x !== null);
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const min0 = datas.length ? Math.min(...datas, hoje.getTime()) : hoje.getTime();
+  const max0 = datas.length ? Math.max(...datas, hoje.getTime()) : hoje.getTime() + 30 * DIA_G;
+  const inicioEsc = new Date(min0); inicioEsc.setDate(inicioEsc.getDate() - 7 - ((inicioEsc.getDay() + 6) % 7)); // começa numa segunda
+  const min = inicioEsc.getTime(), dias = Math.ceil((max0 - min) / DIA_G) + 21;
+  const largura = dias * pxDia;
+  const x = (iso, fimDoDia = false) => { const t = tsLocal(iso); return t === null ? null : ((t - min) / DIA_G + (fimDoDia ? 1 : 0)) * pxDia; };
+  // régua: meses em cima; dias / semanas embaixo
+  const meses = [], baixo = [];
+  for (let d = 0; d < dias; d++) {
+    const dt = new Date(min + d * DIA_G);
+    if (dt.getDate() === 1 || d === 0) meses.push({ x: d * pxDia, rot: dt.toLocaleDateString("pt-BR", { month: escalaG === "mes" ? "short" : "long", year: "numeric" }) });
+    if (escalaG === "dia") baixo.push({ x: d * pxDia, rot: dt.getDate(), fds: dt.getDay() === 0 || dt.getDay() === 6 });
+    else if (escalaG === "semana" && dt.getDay() === 1) baixo.push({ x: d * pxDia, rot: dt.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) });
+  }
+  const idx = Object.fromEntries(linhas.map((l, i) => [l.id, i]));
+  const xHoje = ((hoje.getTime() - min) / DIA_G) * pxDia;
+  // paradas/shutdown do cliente (do PI e do PI Pai)
+  const faixas = pis.flatMap((pi) => {
+    const pai = pi.pi_pai_id ? todosPis.find((p) => p.id === pi.pi_pai_id) : null;
+    return [...(pi.periodos_cliente || []), ...(pai?.periodos_cliente || [])].filter((p) => p?.inicio && p?.fim && p.tipo !== "disponibilidade");
+  }).filter((p, k, arr) => arr.findIndex((y) => y.inicio === p.inicio && y.fim === p.fim) === k);
+  const setas = deps.map((d) => {
+    const a = linhas[idx[d.depende_de_etapa_id]], b = linhas[idx[d.etapa_id]];
+    if (!a || !b) return null;
+    const x1 = x(a.fim, true), x2 = x(b.ini);
+    if (x1 === null || x2 === null) return null;
+    const y1 = idx[a.id] * LINHA + LINHA / 2, y2 = idx[b.id] * LINHA + LINHA / 2;
+    const meio = Math.max(x1 + 8, Math.min(x2 - 8, x1 + 8));
+    const dd = x2 - 8 >= x1 + 8 ? `M${x1},${y1} H${x2 - 8} V${y2} H${x2 - 3}` : `M${x1},${y1} H${meio} V${y1 + (y2 > y1 ? LINHA / 2 : -LINHA / 2)} H${x2 - 12} V${y2} H${x2 - 3}`;
+    return { k: `${d.depende_de_etapa_id}-${d.etapa_id}`, dd, atraso: x2 < x1 };
+  }).filter(Boolean);
+  const fmt = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/").slice(0, 8) : "—");
+  const dur = (l) => (l.ini && l.fim ? Math.round((tsLocal(l.fim) - tsLocal(l.ini)) / DIA_G) + 1 : "—");
+  const alternar = (id) => setFechados((p) => ({ ...p, [id]: !p[id] }));
+  const rolarRef = useRef(null);
+  useEffect(() => { if (rolarRef.current) rolarRef.current.scrollLeft = Math.max(0, xHoje - 200); }, [escalaG, pis.length]);
+  return (
+    <div className="cartao overflow-hidden">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-line text-xs">
+        <span className="text-muted">Escala:</span>
+        {ESCALAS_GANTT.map(([v, l]) => <button key={v} onClick={() => setEscalaG(v)} className={`btn btn-sm !py-1 ${escalaG === v ? "btn-primario" : "btn-contorno"}`}>{l}</button>)}
+        <button onClick={() => { if (rolarRef.current) rolarRef.current.scrollLeft = Math.max(0, xHoje - 200); }} className="btn btn-contorno btn-sm !py-1 !border-red/40 !text-red">Hoje</button>
+        <span className="ml-auto flex flex-wrap items-center gap-3 text-muted">
+          <span className="flex items-center gap-1"><span className="inline-block w-5 h-2 rounded-sm bg-[#1d3557]" /> resumo</span>
+          <span className="flex items-center gap-1"><span className="inline-block w-5 h-2.5 rounded-sm bg-cyan/40 relative overflow-hidden"><span className="absolute inset-y-0 left-0 w-1/2 bg-cyan" /></span> progresso</span>
+          <span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rotate-45 bg-[#8E5CD9]" /> marco</span>
+          <span className="flex items-center gap-1"><span className="inline-block w-0.5 h-3 bg-red" /> hoje</span>
+          {faixas.length > 0 && <span className="flex items-center gap-1"><span className="inline-block w-4 h-3" style={{ background: "rgba(21,128,61,.25)" }} /> parada/shutdown</span>}
+        </span>
+      </div>
+      <div ref={rolarRef} className="overflow-auto rolagem-linha-tempo overscroll-contain" style={{ maxHeight: "max(360px, calc(100dvh - 230px))" }}>
+        <div className="relative" style={{ width: COLS + largura }}>
+          {/* cabeçalho */}
+          <div className="flex sticky top-0 z-30 bg-white border-b border-line" style={{ height: 40 }}>
+            <div className="sticky left-0 z-40 bg-white border-r border-line grid items-end pb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted"
+              style={{ width: COLS, gridTemplateColumns: "44px 1fr 62px 62px 40px 38px" }}>
+              <span>EDT</span><span>Etapa</span><span>Início</span><span>Término</span><span className="text-right">Dias</span><span className="text-right">%</span>
+            </div>
+            <div className="relative" style={{ width: largura }}>
+              {meses.map((m, i) => <div key={i} className="absolute top-0 h-5 border-l border-line pl-1 text-[11px] font-semibold text-textmain whitespace-nowrap capitalize" style={{ left: m.x }}>{m.rot}</div>)}
+              {baixo.map((b, i) => <div key={i} className={`absolute top-5 h-5 border-l border-line/70 text-[10px] font-mono text-muteddim ${escalaG === "dia" ? "text-center" : "pl-0.5"} ${b.fds ? "bg-panel" : ""}`} style={{ left: b.x, width: escalaG === "dia" ? pxDia : undefined }}>{b.rot}</div>)}
+            </div>
+          </div>
+          {/* corpo */}
+          <div className="relative">
+            {/* fundo: fins de semana, paradas, hoje */}
+            <div className="absolute top-0 bottom-0 pointer-events-none" style={{ left: COLS, width: largura }}>
+              {escalaG !== "mes" && baixo.filter((b) => escalaG === "dia" ? b.fds : false).map((b, i) => <div key={i} className="absolute top-0 bottom-0 bg-panel/70" style={{ left: b.x, width: pxDia }} />)}
+              {escalaG === "semana" && baixo.map((b, i) => <div key={i} className="absolute top-0 bottom-0 border-l border-line/40" style={{ left: b.x }} />)}
+              {faixas.map((f, i) => { const a = x(f.inicio), b = x(f.fim, true); return a === null || b === null ? null : (
+                <div key={i} className="absolute top-0 bottom-0" title={`Parada / shutdown do cliente: ${fmt(f.inicio)} → ${fmt(f.fim)}${f.descricao ? ` · ${f.descricao}` : ""}`}
+                  style={{ left: a, width: b - a, background: "repeating-linear-gradient(135deg, rgba(21,128,61,.16) 0 6px, rgba(21,128,61,.08) 6px 12px)" }} />); })}
+              <div className="absolute top-0 bottom-0 w-0.5 bg-red/70" style={{ left: xHoje }} />
+            </div>
+            {linhas.map((l) => {
+              const a = x(l.ini), b = x(l.fim, true), marco = l.tipo === "etapa" && !l.resumo && l.ini && l.ini === l.fim && /marco|entrega|libera/i.test(l.nome);
+              const cor = l.tipo === "pi" ? "#0B2545" : l.resumo ? "#1d3557" : STATUS_ETAPA[l.e?.status]?.barra || "#0B84A5";
+              return (
+                <div key={l.id} className={`flex border-b border-line/50 ${l.tipo === "pi" ? "bg-panel" : "hover:bg-cyan/5"}`} style={{ height: LINHA }}>
+                  <div className={`sticky left-0 z-20 border-r border-line grid items-center px-2 text-xs ${l.tipo === "pi" ? "bg-panel font-bold" : "bg-white"}`}
+                    style={{ width: COLS, gridTemplateColumns: "44px 1fr 62px 62px 40px 38px" }}>
+                    <span className="font-mono text-[10px] text-muteddim truncate">{l.edt}</span>
+                    <span className={`truncate flex items-center gap-1 ${l.resumo ? "font-semibold" : ""}`} style={{ paddingLeft: Math.max(0, l.nivel) * 14 }} title={l.nome}>
+                      {l.resumo ? <button onClick={() => alternar(l.id)} className="w-3.5 text-cyan shrink-0" aria-label={fechados[l.id] ? "Expandir" : "Recolher"}>{fechados[l.id] ? "▸" : "▾"}</button> : <span className="w-3.5 shrink-0" />}
+                      <span className="truncate">{l.nome}</span>
+                      {l.e?.hora_inicio && <span className="text-[10px] text-muteddim shrink-0">{String(l.e.hora_inicio).slice(0, 5)}–{String(l.e.hora_fim || "").slice(0, 5)}</span>}
+                    </span>
+                    <span className="font-mono text-[10px]">{fmt(l.ini)}</span>
+                    <span className="font-mono text-[10px]">{fmt(l.fim)}</span>
+                    <span className="font-mono text-[10px] text-right">{dur(l)}</span>
+                    <span className="font-mono text-[10px] text-right tabular-nums">{Math.round(l.pct)}%</span>
+                  </div>
+                  <div className="relative" style={{ width: largura }}>
+                    {a !== null && b !== null && (marco ? (
+                      <div className="absolute w-3 h-3 rotate-45" style={{ left: a + (b - a) / 2 - 6, top: LINHA / 2 - 6, background: "#8E5CD9" }} title={`${l.nome} · ${fmt(l.ini)}`} />
+                    ) : l.resumo ? (
+                      <div className="absolute" style={{ left: a, width: Math.max(2, b - a), top: LINHA / 2 - 4, height: 8 }} title={`${l.nome} · ${fmt(l.ini)} → ${fmt(l.fim)} · ${Math.round(l.pct)}%`}>
+                        <div className="absolute inset-x-0 top-0 h-[5px]" style={{ background: cor }} />
+                        <div className="absolute top-0 h-[5px]" style={{ width: `${Math.min(100, l.pct)}%`, background: "#2fb5d0" }} />
+                        <div className="absolute left-0 top-0 w-0 h-0" style={{ borderLeft: `5px solid ${cor}`, borderBottom: "6px solid transparent", top: 4 }} />
+                        <div className="absolute right-0 top-0 w-0 h-0" style={{ borderRight: `5px solid ${cor}`, borderBottom: "6px solid transparent", top: 4 }} />
+                      </div>
+                    ) : (
+                      <div className="absolute rounded-[3px] overflow-hidden" style={{ left: a, width: Math.max(3, b - a), top: 5, height: LINHA - 10, background: `${cor}40`, border: `1px solid ${cor}` }}
+                        title={`${l.nome} · ${fmt(l.ini)} → ${fmt(l.fim)} · ${dur(l)} dia(s) · ${Math.round(l.pct)}%${l.e?.responsavel_texto ? ` · ${l.e.responsavel_texto}` : ""}`}>
+                        <div className="h-full" style={{ width: `${Math.min(100, l.pct)}%`, background: cor }} />
+                      </div>
+                    ))}
+                    {a !== null && b !== null && !l.resumo && l.tipo === "etapa" && pxDia >= 12 && (
+                      <span className="absolute text-[10px] text-muted whitespace-nowrap pointer-events-none" style={{ left: b + 4, top: LINHA / 2 - 7 }}>{l.e?.responsavel_texto || ""}</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            {/* dependências: fim da predecessora → início da sucessora */}
+            <svg className="absolute top-0 pointer-events-none" style={{ left: COLS, width: largura, height: linhas.length * LINHA }}>
+              <defs><marker id="gantt-seta" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#5b6b82" /></marker></defs>
+              {setas.map((s) => <path key={s.k} d={s.dd} fill="none" stroke={s.atraso ? "#D64545" : "#5b6b82"} strokeWidth="1.2" markerEnd="url(#gantt-seta)" />)}
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

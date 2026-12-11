@@ -611,10 +611,10 @@ export default function DocumentosPage() {
           </>}>
           <div className="flex flex-col gap-3">
             <label className="block"><span className="rotulo">Dentro de</span>
-              <select value={novaPastaPai} onChange={(e) => setNovaPastaPai(e.target.value)} className="input">
+              <Select value={novaPastaPai} onChange={(e) => setNovaPastaPai(e.target.value)} className="input">
                 <option value="">— nenhuma (pasta principal) —</option>
                 {classificacoes.map(([p]) => <option key={p} value={p}>{ehTransferP(p) ? "⏳ " : ""}{rotuloCompleto(p)}</option>)}
-              </select>
+              </Select>
             </label>
             {ehTransferP(novaPastaPai) && <div className="text-xs text-amber">Subpasta do Contric Transfer: os arquivos dela também são apagados {DIAS_TRANSFER} dias após o envio.</div>}
             <label className="block"><span className="rotulo">Nome da pasta</span>

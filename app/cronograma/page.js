@@ -11,7 +11,7 @@ import { useToast, traduzirErro } from "../../lib/Toast";
 import PainelShell from "../../components/PainelShell";
 import { AbasCronograma, SeletorPi } from "../../components/ui";
 import { PainelSuspenso } from "../../components/ui";
-import { Modal, Campo, EstadoVazio, Spinner, Aviso } from "../../components/ui";
+import { Modal, Campo, EstadoVazio, Spinner, Aviso, Select } from "../../components/ui";
 import Icone from "../../components/Icone";
 import { JanelaPi, ModalAplicarModelo, GerenciarModelos } from "../../components/Editores";
 
@@ -1506,11 +1506,11 @@ function ModalDepExterna({ destino, piAtual, pis, etapas, jaTem = [], onFechar, 
       <div className="flex flex-col gap-3">
         <div className="text-sm text-muted"><strong className="text-textmain">{piAtual?.codigo} · {destino.nome}</strong> vai depender de:</div>
         <Campo rotulo="PI">
-          <select value={piId} onChange={(e) => { setPiId(e.target.value); setEtapaId(""); }} className="input">
+          <Select value={piId} onChange={(e) => { setPiId(e.target.value); setEtapaId(""); }} className="input">
             <option value="">— escolher PI —</option>
             {irmaos.length > 0 && <optgroup label="Obras do mesmo contrato">{irmaos.map((p) => <option key={p.id} value={p.id}>{p.codigo} — {p.projeto || p.cliente}</option>)}</optgroup>}
             {outros.length > 0 && <optgroup label="Outros PIs">{outros.map((p) => <option key={p.id} value={p.id}>{p.codigo} — {p.cliente}{p.projeto ? ` · ${p.projeto}` : ""}</option>)}</optgroup>}
-          </select>
+          </Select>
         </Campo>
         {piId && (
           <Campo rotulo="Etapa (macro ou sub-etapa)">
@@ -1654,11 +1654,11 @@ function ModalRota({ modo, rota, pi, rotasDoPi, usuario, etapasBrutas, dependenc
         <Campo rotulo="Situação em que se aplica (opcional)"><input value={descricao} onChange={(e) => setDescricao(e.target.value)} className="input" placeholder="Ex: se a parada do cliente for adiada para março" /></Campo>
         {modo === "nova" && (
           <Campo rotulo="Começar a partir de">
-            <select value={origem} onChange={(e) => setOrigem(e.target.value)} className="input">
-              <option value="base">Cópia da rota A · Base</option>
+            <Select value={origem} onChange={(e) => setOrigem(e.target.value)} className="input">
+              <option data-fixo value="base">Cópia da rota A · Base</option>
               {rotasDoPi.map((r) => <option key={r.id} value={r.id}>Cópia da {r.nome}</option>)}
-              <option value="zero">Do zero (vazia)</option>
-            </select>
+              <option data-fixo value="zero">Do zero (vazia)</option>
+            </Select>
           </Campo>
         )}
         {modo === "nova" && origem !== "zero" && <div className="text-xs text-muted">Copia etapas, sub-etapas, detalhamentos, datas, status, equipes e dependências internas. Alocações de recursos e dependências com outros PIs não são copiadas.</div>}

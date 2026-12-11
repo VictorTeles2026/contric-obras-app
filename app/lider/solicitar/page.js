@@ -76,7 +76,7 @@ export default function LiderSolicitarPage() {
               <span className="rotulo">Etapa</span>
               <select value={etapaId} onChange={(e) => setEtapaId(e.target.value)} className="input input-lg">
                 <option value="">Selecione...</option>
-                {meusPis.map((pi) => (
+                {[...meusPis].sort((a, b) => String(a.codigo || "").localeCompare(String(b.codigo || ""), "pt-BR", { numeric: true })).map((pi) => (
                   <optgroup key={pi.id} label={`${pi.codigo} — ${pi.projeto || pi.cliente || ""}`}>
                     {etapasEmArvore(etapas.filter((e) => e.pi_id === pi.id)).map((e) => (
                       <option key={e.id} value={e.id}>{e.nivel ? "   · " : ""}{e.nome}</option>
