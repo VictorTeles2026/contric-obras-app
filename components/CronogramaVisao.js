@@ -31,6 +31,8 @@ function formatarData(ts) {
 }
 // primeiro "meia-noite local" a partir de um instante qualquer — as marcas da régua
 // caíam em horários quebrados (ex: 14h37) e o rótulo podia mostrar o dia errado
+// "08:30" / "08:30:00" → milissegundos desde a meia-noite (padrao quando vazio)
+const horaMs = (h, padrao) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(h || "")); return m ? (Number(m[1]) * 60 + Number(m[2])) * 60000 : padrao; };
 function proximaMeiaNoite(ts) {
   const d = new Date(ts);
   d.setHours(0, 0, 0, 0);
@@ -755,8 +757,9 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                     )}
 
                     {nivel !== "pi" && itensVisiveis.map((e) => {
-                      const inicio = tsLocal(e.data_prevista_inicio) ?? escala.min;
-                      const fim = (tsLocal(e.data_prevista_fim) ?? inicio) + 86400000; // a barra vai até o FIM do último dia
+                      // com horário (detalhamento): a barra começa e termina na hora exata; sem horário, o dia inteiro
+                      const inicio = (tsLocal(e.data_prevista_inicio) ?? escala.min) + horaMs(e.hora_inicio, 0);
+                      const fim = (tsLocal(e.data_prevista_fim) ?? tsLocal(e.data_prevista_inicio) ?? escala.min) + horaMs(e.hora_fim, 86400000); // sem hora: até o FIM do último dia
                       const left = ((inicio - escala.min) / span) * largura;
                       const width = Math.max(4, ((fim - inicio) / span) * largura);
                       const dias = e.data_prevista_fim ? diffDias(e.data_prevista_fim) : null;
@@ -1087,7 +1090,7 @@ function SelecionarPisModal({ pis, selecionados, onConfirmar, onCancelar }) {
 // Tabela (EDT, nome, início, término, duração, %) + barras na escala de tempo, com barras-resumo
 // nas macro/sub-etapas que têm itens dentro, progresso dentro da barra, marcos (1 dia), linha de hoje,
 // fins de semana sombreados, faixas de parada/shutdown do cliente e setas de dependência (fim → início).
-const ESCALAS_GANTT = [["dia", "Dias", 30], ["semana", "Semanas", 12], ["mes", "Meses", 4]];
+const ESCALAS_GANTT = [["dia", "Dias (com horários)", 96], ["semana", "Semanas", 12], ["mes", "Meses", 4]];
 const DIA_G = 86400000;
 function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
   const { dados: deps } = useTabela("etapa_dependencias");
@@ -1119,7 +1122,9 @@ function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
   const inicioEsc = new Date(min0); inicioEsc.setDate(inicioEsc.getDate() - 7 - ((inicioEsc.getDay() + 6) % 7)); // começa numa segunda
   const min = inicioEsc.getTime(), dias = Math.ceil((max0 - min) / DIA_G) + 21;
   const largura = dias * pxDia;
-  const x = (iso, fimDoDia = false) => { const t = tsLocal(iso); return t === null ? null : ((t - min) / DIA_G + (fimDoDia ? 1 : 0)) * pxDia; };
+  const x = (iso, fimDoDia = false, hora = null) => { const t = tsLocal(iso); return t === null ? null : ((t - min) / DIA_G + (hora !== null ? hora / DIA_G : fimDoDia ? 1 : 0)) * pxDia; };
+  // horário do detalhamento (vale em qualquer escala; na de Dias fica visível)
+  const hIni = (l) => (l.e?.hora_inicio ? horaMs(l.e.hora_inicio, null) : null), hFim = (l) => (l.e?.hora_fim ? horaMs(l.e.hora_fim, null) : null);
   // régua: meses em cima; dias / semanas embaixo
   const meses = [], baixo = [];
   for (let d = 0; d < dias; d++) {
@@ -1129,7 +1134,7 @@ function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
     else if (escalaG === "semana" && dt.getDay() === 1) baixo.push({ x: d * pxDia, rot: dt.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) });
   }
   const idx = Object.fromEntries(linhas.map((l, i) => [l.id, i]));
-  const xHoje = ((hoje.getTime() - min) / DIA_G) * pxDia;
+  const xHoje = ((Date.now() - min) / DIA_G) * pxDia; // na hora atual
   // paradas/shutdown do cliente (do PI e do PI Pai)
   const faixas = pis.flatMap((pi) => {
     const pai = pi.pi_pai_id ? todosPis.find((p) => p.id === pi.pi_pai_id) : null;
@@ -1138,7 +1143,7 @@ function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
   const setas = deps.map((d) => {
     const a = linhas[idx[d.depende_de_etapa_id]], b = linhas[idx[d.etapa_id]];
     if (!a || !b) return null;
-    const x1 = x(a.fim, true), x2 = x(b.ini);
+    const x1 = x(a.fim, true, hFim(a)), x2 = x(b.ini, false, hIni(b));
     if (x1 === null || x2 === null) return null;
     const y1 = idx[a.id] * LINHA + LINHA / 2, y2 = idx[b.id] * LINHA + LINHA / 2;
     const meio = Math.max(x1 + 8, Math.min(x2 - 8, x1 + 8));
@@ -1174,7 +1179,7 @@ function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
             </div>
             <div className="relative" style={{ width: largura }}>
               {meses.map((m, i) => <div key={i} className="absolute top-0 h-5 border-l border-line pl-1 text-[11px] font-semibold text-textmain whitespace-nowrap capitalize" style={{ left: m.x }}>{m.rot}</div>)}
-              {baixo.map((b, i) => <div key={i} className={`absolute top-5 h-5 border-l border-line/70 text-[10px] font-mono text-muteddim ${escalaG === "dia" ? "text-center" : "pl-0.5"} ${b.fds ? "bg-panel" : ""}`} style={{ left: b.x, width: escalaG === "dia" ? pxDia : undefined }}>{b.rot}</div>)}
+              {baixo.map((b, i) => <div key={i} className={`absolute top-5 h-5 border-l border-line/70 text-[10px] font-mono text-muteddim ${escalaG === "dia" ? "text-center" : "pl-0.5"} ${b.fds ? "bg-panel" : ""}`} style={{ left: b.x, width: escalaG === "dia" ? pxDia : undefined }}>{b.rot}{escalaG === "dia" && <span className="absolute inset-x-0 -bottom-0.5 flex justify-around text-[8px] text-muteddim/80"><span>6h</span><span>12h</span><span>18h</span></span>}</div>)}
             </div>
           </div>
           {/* corpo */}
@@ -1183,13 +1188,14 @@ function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
             <div className="absolute top-0 bottom-0 pointer-events-none" style={{ left: COLS, width: largura }}>
               {escalaG !== "mes" && baixo.filter((b) => escalaG === "dia" ? b.fds : false).map((b, i) => <div key={i} className="absolute top-0 bottom-0 bg-panel/70" style={{ left: b.x, width: pxDia }} />)}
               {escalaG === "semana" && baixo.map((b, i) => <div key={i} className="absolute top-0 bottom-0 border-l border-line/40" style={{ left: b.x }} />)}
+              {escalaG === "dia" && baixo.map((b, i) => <div key={i} className="absolute top-0 bottom-0 border-l border-line/50" style={{ left: b.x }}>{[0.25, 0.5, 0.75].map((f) => <div key={f} className="absolute top-0 bottom-0 border-l border-dashed border-line/30" style={{ left: f * pxDia }} />)}</div>)}
               {faixas.map((f, i) => { const a = x(f.inicio), b = x(f.fim, true); return a === null || b === null ? null : (
                 <div key={i} className="absolute top-0 bottom-0" title={`Parada / shutdown do cliente: ${fmt(f.inicio)} → ${fmt(f.fim)}${f.descricao ? ` · ${f.descricao}` : ""}`}
                   style={{ left: a, width: b - a, background: "repeating-linear-gradient(135deg, rgba(21,128,61,.16) 0 6px, rgba(21,128,61,.08) 6px 12px)" }} />); })}
               <div className="absolute top-0 bottom-0 w-0.5 bg-red/70" style={{ left: xHoje }} />
             </div>
             {linhas.map((l) => {
-              const a = x(l.ini), b = x(l.fim, true), marco = l.tipo === "etapa" && !l.resumo && l.ini && l.ini === l.fim && /marco|entrega|libera/i.test(l.nome);
+              const a = x(l.ini, false, hIni(l)), b = x(l.fim, true, hFim(l)), marco = l.tipo === "etapa" && !l.resumo && l.ini && l.ini === l.fim && /marco|entrega|libera/i.test(l.nome);
               const cor = l.tipo === "pi" ? "#0B2545" : l.resumo ? "#1d3557" : STATUS_ETAPA[l.e?.status]?.barra || "#0B84A5";
               return (
                 <div key={l.id} className={`flex border-b border-line/50 ${l.tipo === "pi" ? "bg-panel" : "hover:bg-cyan/5"}`} style={{ height: LINHA, boxShadow: rotaAlt(l.pi.id) ? "inset 4px 0 0 #E8590C" : undefined }}>

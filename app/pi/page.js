@@ -675,6 +675,7 @@ function ModalPdfCronograma({ pi, usuario, onFechar, obras = null }) {
   const { dados: acessos } = useTabela("cliente_acessos", { filtro: [["pi_id", pi.id]] });
   const [op, setOp] = useState({ computador: true, sgo: false, meuEmail: false, viaSgo: false });
   const [formato, setFormato] = useState("pdf"); // pdf | excel | ambos
+  const [nivelArq, setNivelArq] = useState("completo"); // completo (todos os níveis) | macro
   const [porObra, setPorObra] = useState(false); // contrato: também um arquivo por obra
   const [destinos, setDestinos] = useState([]);
   const [mensagem, setMensagem] = useState("");
@@ -693,16 +694,16 @@ function ModalPdfCronograma({ pi, usuario, onFechar, obras = null }) {
       setProcessando("Gerando arquivo(s)...");
       const base = baseNomeCronograma(pi);
       const arquivos = [];
-      if (formato !== "excel") arquivos.push({ blob: await gerarPdfCronograma({ pi, etapas }), nome: `${base}.pdf`, tipo: "application/pdf" });
-      if (formato !== "pdf") arquivos.push({ blob: await gerarExcelCronograma({ pi, etapas }), nome: `${base}.xlsx`, tipo: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      if (formato !== "excel") arquivos.push({ blob: await gerarPdfCronograma({ pi, etapas, nivel: nivelArq }), nome: `${base}.pdf`, tipo: "application/pdf" });
+      if (formato !== "pdf") arquivos.push({ blob: await gerarExcelCronograma({ pi, etapas, nivel: nivelArq }), nome: `${base}.xlsx`, tipo: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
       // contrato: também um arquivo separado por obra (salvos no SGO na pasta de cada obra)
       if (obras && porObra) {
         for (const o of obras) {
           const eo = etapasT.filter((e) => e.pi_id === o.id);
           if (!eo.length) continue;
           const bo = baseNomeCronograma(o);
-          if (formato !== "excel") arquivos.push({ blob: await gerarPdfCronograma({ pi: o, etapas: eo }), nome: `${bo}.pdf`, tipo: "application/pdf", piId: o.id });
-          if (formato !== "pdf") arquivos.push({ blob: await gerarExcelCronograma({ pi: o, etapas: eo }), nome: `${bo}.xlsx`, tipo: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", piId: o.id });
+          if (formato !== "excel") arquivos.push({ blob: await gerarPdfCronograma({ pi: o, etapas: eo, nivel: nivelArq }), nome: `${bo}.pdf`, tipo: "application/pdf", piId: o.id });
+          if (formato !== "pdf") arquivos.push({ blob: await gerarExcelCronograma({ pi: o, etapas: eo, nivel: nivelArq }), nome: `${bo}.xlsx`, tipo: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", piId: o.id });
         }
       }
       const nome = arquivos.map((a) => a.nome).join(" e ");
@@ -764,6 +765,16 @@ function ModalPdfCronograma({ pi, usuario, onFechar, obras = null }) {
             ))}
           </div>
           <div className="texto-apoio mt-1.5">Layout do cronograma padrão: placar de status, EAP, responsável, duração, dias úteis, evolução e Gantt.{formato !== "pdf" ? " No Excel, as fórmulas e o Gantt se atualizam ao mudar datas ou %." : ""}</div>
+        </div>
+        <div>
+          <span className="rotulo">Conteúdo</span>
+          <div className="flex p-1 rounded-xl bg-panel border border-line" role="radiogroup" aria-label="Conteúdo">
+            {[["completo", "Completo (todos os níveis)"], ["macro", "Só macro-etapas"]].map(([v, l]) => (
+              <button key={v} type="button" role="radio" aria-checked={nivelArq === v} onClick={() => setNivelArq(v)}
+                className={`flex-1 rounded-lg py-2 text-sm font-semibold ${nivelArq === v ? "bg-white text-cyan shadow-sm" : "text-muted"}`}>{l}</button>
+            ))}
+          </div>
+          <div className="texto-apoio mt-1.5">{nivelArq === "macro" ? "Uma linha por macro-etapa, com datas, duração e evolução resultantes das sub-etapas." : "Igual ao cronograma do SGO: macro-etapas, sub-etapas e detalhamentos (com horário), numerados 1, 1.1, 1.1.1."}</div>
         </div>
         {obras && (
           <label className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer ${porObra ? "border-cyan bg-cyan/5" : "border-line"}`}>
