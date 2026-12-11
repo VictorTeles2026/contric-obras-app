@@ -154,6 +154,21 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
   const { dados: recursos } = useTabela("recursos");
   const { dados: alocacoesRecurso } = useTabela("alocacoes_recurso");
   const [selecionarAberto, setSelecionarAberto] = useState(false);
+  // TELA INTEIRA: só o cronograma com os comandos básicos (tipo, rota, escala/período) e as legendas.
+  // Usa a tela inteira do navegador; onde não houver (ex: iPhone), ocupa a janela toda.
+  const telaRef = useRef(null);
+  const [telaInteira, setTelaInteira] = useState(false);
+  useEffect(() => {
+    const aoMudar = () => { if (!document.fullscreenElement) setTelaInteira(false); };
+    const aoTeclar = (e) => { if (e.key === "Escape") setTelaInteira(false); };
+    document.addEventListener("fullscreenchange", aoMudar); document.addEventListener("keydown", aoTeclar);
+    return () => { document.removeEventListener("fullscreenchange", aoMudar); document.removeEventListener("keydown", aoTeclar); };
+  }, []);
+  const alternarTelaInteira = async () => {
+    if (telaInteira) { setTelaInteira(false); if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); return; }
+    setTelaInteira(true);
+    try { await telaRef.current?.requestFullscreen?.(); } catch { /* sem suporte: fica ocupando a janela */ }
+  };
   // visualização: convencional (linha do tempo) ou Gantt — a escolha fica guardada neste navegador
   const [modoVisao, setModoVisao] = useState("convencional");
   useEffect(() => { try { const m = localStorage.getItem("contric:modoCronograma"); if (m) setModoVisao(m); } catch { /* sem armazenamento */ } }, []);
@@ -544,12 +559,29 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
           <div className="text-xs text-muteddim mb-2">Clique no nome de um PI para alternar: tudo (macro + sub-etapas) → só macro-etapas → contraído.</div>
         )}
 
+        <div ref={telaRef} className={telaInteira ? "fixed inset-0 z-[200] bg-white overflow-auto p-3 flex flex-col" : ""}>
         {pisSelecionados.length > 0 && (
-          <div className="flex items-center gap-1 mb-2" role="group" aria-label="Tipo de visualização">
+          <div className="flex flex-wrap items-center gap-1 mb-2" role="group" aria-label="Tipo de visualização">
             {[["convencional", "Convencional"], ["gantt", "Gantt"]].map(([v, l]) => (
               <button key={v} onClick={() => { setModoVisao(v); try { localStorage.setItem("contric:modoCronograma", v); } catch { /* sem armazenamento */ } }}
                 className={`btn btn-sm !py-1.5 ${modoVisao === v ? "btn-primario" : "btn-contorno"}`}>{l}</button>
             ))}
+            <button onClick={alternarTelaInteira} className="btn btn-sm !py-1.5 ml-auto border border-navy/40 text-navy bg-navy/5 hover:bg-navy/10 font-bold"
+              title={telaInteira ? "Voltar à página (Esc)" : "Mostrar só o cronograma, ocupando a tela inteira"}>
+              {telaInteira ? "✕ SAIR DA TELA INTEIRA" : "⛶ TELA INTEIRA"}
+            </button>
+            {telaInteira && (
+              <div className="w-full flex flex-wrap items-center gap-3 text-xs text-muted pt-1.5">
+                {Object.entries(STATUS_ETAPA).map(([k, s]) => (
+                  <span key={k} className="flex items-center gap-1.5"><span className="w-3 h-2 rounded-sm" style={{ background: s.barra }} />{s.rotulo}</span>
+                ))}
+                <span className="flex items-center gap-1.5"><span className="w-px h-3 bg-red" />Hoje</span>
+                <span className="flex items-center gap-1.5"><span className="w-3 h-3" style={{ background: COR_MEDICAO, borderRadius: 2, transform: "rotate(45deg)" }} />Medição</span>
+                <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded-full text-white flex items-center justify-center" style={{ background: COR_SINO }}><Icone nome="sino" className="w-2.5 h-2.5" /></span>Alerta de prazo</span>
+                <span className="flex items-center gap-1.5"><span className="w-4 h-3" style={{ background: "rgba(21,128,61,.25)" }} />Parada/shutdown</span>
+                <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-[#E8590C]" />Rota alternativa</span>
+              </div>
+            )}
           </div>
         )}
         {pisSelecionados.length > 0 && rotas.some((r) => pisSelecionados.some((p) => p.id === r.pi_id)) && (() => {
@@ -896,6 +928,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
           </div>
         )}
 
+        </div>
         {/* ---- ritmo das etapas: % do prazo decorrido × % concluído ---- */}
         {pisSelecionados.length > 0 && ritmo.length > 0 && (
           <div className="cartao p-4 mt-4">
