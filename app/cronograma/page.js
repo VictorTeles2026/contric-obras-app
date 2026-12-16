@@ -1111,7 +1111,7 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
         </button>
         <PainelSuspenso ancoraRef={equipeRef} aberto={equipeAberta} onFechar={fecharEquipe} largura={240}>
             {subs.length > 0 && <div className="text-[11px] text-muted px-2 pb-1.5 mb-1 border-b border-line">Vale para as {subs.length} sub-etapas desta macro (cada sub pode ter equipes a mais).</div>}
-            {AREAS.map((a) => (
+            {[...AREAS].sort((x, y) => x.localeCompare(y, "pt-BR")).map((a) => (
               <label key={a} className="flex items-center gap-2 px-2 py-1.5 text-sm cursor-pointer rounded-lg hover:bg-panel">
                 <input type="checkbox" className="accent-cyan" checked={areas.includes(a)} disabled={!editavel} onChange={() => onToggleArea(etapa, a)} />
                 {a}
@@ -1128,7 +1128,7 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
         <PainelSuspenso ancoraRef={alocRef} aberto={alocAberta} onFechar={fecharAloc} largura={272}>
             {subs.length > 0 && <div className="text-[11px] text-muted px-2 pb-1.5 mb-1 border-b border-line">Aloca em todas as {subs.length} sub-etapas (com o período de cada uma). Marcado = alocado em todas.</div>}
             {recursos.length === 0 && <div className="text-sm text-muteddim px-2 py-1.5">Nenhum recurso cadastrado.</div>}
-            {recursos.filter((r) => r.ativo !== false || alocs.some((a) => a.recurso_id === r.id)).map((r) => (
+            {recursos.filter((r) => r.ativo !== false || alocs.some((a) => a.recurso_id === r.id)).sort((x, y) => String(x.nome || "").localeCompare(String(y.nome || ""), "pt-BR")).map((r) => (
               <label key={r.id} className={`flex items-center gap-2 px-2 py-1.5 text-sm cursor-pointer rounded-lg hover:bg-panel ${r.ativo === false ? "opacity-60" : ""}`}>
                 <input type="checkbox" className="accent-cyan" checked={alocs.some((a) => a.recurso_id === r.id)} disabled={!editavel} onChange={() => onToggleRecurso(etapa, r.id)} />
                 <span className="truncate">{r.nome}{r.ativo === false ? " (desabilitado)" : ""}</span>

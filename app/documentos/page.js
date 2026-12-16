@@ -8,6 +8,9 @@ import { BUCKET_DOCUMENTOS, gerarPdfRdo, gerarPdfOcorrencia, linkTemporario, bas
 import { formatarData, formatarDataHora } from "../../lib/datas";
 import { useToast } from "../../lib/Toast";
 import PainelShell from "../../components/PainelShell";
+import MobileShell from "../../components/MobileShell";
+import { NAV_LIDER } from "../../lib/nav";
+import { useMinhasPis } from "../../lib/dados";
 import { Select, CabecalhoPagina, EstadoVazio, Esqueleto, Aviso, Spinner, Modal, SeletorPi, BotaoLimpar } from "../../components/ui";
 import Icone from "../../components/Icone";
 import { ConfirmarExclusao } from "../../components/AcoesMaster";
@@ -69,12 +72,20 @@ function nomeSeguro(nome) {
   return base.slice(0, 80) + ext;
 }
 
+// casca do app mobile do líder (fora do componente da página, para não recriar a tela a cada atualização)
+function ShellLider({ children }) { return <MobileShell nav={NAV_LIDER} perfis={["lider"]}>{children}</MobileShell>; }
+
 export default function DocumentosPage() {
   const { usuario } = useAuth();
   const { avisar } = useToast();
-  const editavel = pode(usuario, "doc.enviar");
-  const podeLiberarCliente = pode(usuario, "doc.cliente");
-  const { dados: pis } = useTabela("pis", { order: { coluna: "codigo" } });
+  // LÍDER: app mobile, só as obras em que está alocado; vê todos os documentos delas, envia arquivos e cria pastas
+  const ehLider = usuario?.perfil === "lider";
+  const { meusPis, carregando: carregandoMeus } = useMinhasPis(ehLider ? usuario : null);
+  const editavel = ehLider || pode(usuario, "doc.enviar");
+  const podeLiberarCliente = !ehLider && pode(usuario, "doc.cliente");
+  const { dados: todosPis } = useTabela("pis", { order: { coluna: "codigo" } });
+  const pis = ehLider ? todosPis.filter((p) => meusPis.some((m) => m.id === p.id)) : todosPis;
+  const Shell = ehLider ? ShellLider : PainelShell;
   const [piId, setPiId] = useState("");
   const [buscando, setBuscando] = useState(false);
   const [resultado, setResultado] = useState(null); // { pi, itens, rdosSemPdf, erro }
@@ -324,7 +335,7 @@ export default function DocumentosPage() {
   const contagem = (t) => (resultado?.itens || []).filter((i) => !t || i.tipo === t).length;
 
   // Contric Transfer geral: todos os arquivos do Transfer de TODOS os PIs, para qualquer pessoa da Contric
-  const veDocumentos = pode(usuario, "doc.ver");
+  const veDocumentos = ehLider || pode(usuario, "doc.ver");
   const transferGeral = filtroPasta === TRANSFER[0] && !resultado && !buscando;
   if (!veDocumentos) {
     return <PainelShell><div className="p-4 md:p-8">
@@ -333,12 +344,37 @@ export default function DocumentosPage() {
     </div></PainelShell>;
   }
 
-  return (
-    <PainelShell>
-      <div className="p-4 md:p-8">
-        <CabecalhoPagina titulo={transferGeral ? "Contric Transfer" : "Documentos"} subtitulo={transferGeral ? `Todos os arquivos trocados com os clientes, de todos os PIs — apagados ${DIAS_TRANSFER} dias após o envio. Para enviar, escolha o PI abaixo.` : "Todos os arquivos de cada PI: PDFs dos RDOs, documentos enviados, fotos e vídeos das ocorrências."} />
+  if (ehLider && !resultado) {
+    return (
+      <Shell>
+        <div className="p-4 flex flex-col gap-3">
+          <div className="font-head font-bold text-xl">Documentos</div>
+          <div className="text-sm text-muted">Toque na obra para ver os documentos, enviar arquivos e criar pastas.</div>
+          {(carregandoMeus || buscando) && <Esqueleto linhas={4} altura={64} />}
+          {!carregandoMeus && !buscando && pis.length === 0 && <div className="cartao"><EstadoVazio icone="obra" titulo="Nenhuma obra" texto="Você ainda não está alocado em nenhuma obra." /></div>}
+          {!buscando && [...pis].sort((a, b) => String(a.codigo || "").localeCompare(String(b.codigo || ""), "pt-BR", { numeric: true })).map((p) => (
+            <button key={p.id} onClick={() => { setPiId(p.id); buscar(p.id); }} className="cartao p-4 text-left flex items-center gap-3 active:scale-[0.99] transition-transform">
+              <span className="w-10 h-10 rounded-xl bg-cyan/10 text-cyan flex items-center justify-center shrink-0"><Icone nome="pasta" className="w-5 h-5" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-mono text-xs font-bold text-cyan">{p.codigo}</span>
+                <span className="block font-semibold truncate">{p.cliente}</span>
+                {p.projeto && <span className="block text-xs text-muted truncate">{p.projeto}</span>}
+              </span>
+              <Icone nome="seta" className="w-4 h-4 text-muteddim" />
+            </button>
+          ))}
+        </div>
+      </Shell>
+    );
+  }
 
-        <form onSubmit={(e) => { e.preventDefault(); buscar(); }} className="cartao p-4 mb-5 flex flex-col sm:flex-row sm:items-end gap-3">
+  return (
+    <Shell>
+      <div className="p-4 md:p-8">
+        {ehLider && <button onClick={() => { setResultado(null); setFiltroPasta(""); setBusca(""); setFiltroTipo(""); }} className="btn btn-fantasma btn-sm mb-2 !px-2">← Minhas obras</button>}
+        {!ehLider && <CabecalhoPagina titulo={transferGeral ? "Contric Transfer" : "Documentos"} subtitulo={transferGeral ? `Todos os arquivos trocados com os clientes, de todos os PIs — apagados ${DIAS_TRANSFER} dias após o envio. Para enviar, escolha o PI abaixo.` : "Todos os arquivos de cada PI: PDFs dos RDOs, documentos enviados, fotos e vídeos das ocorrências."} />}
+
+        {!ehLider && <form onSubmit={(e) => { e.preventDefault(); buscar(); }} className="cartao p-4 mb-5 flex flex-col sm:flex-row sm:items-end gap-3">
           <label className="block flex-1 min-w-0">
             <span className="rotulo">PI</span>
             <SeletorPi pis={pis} value={piId} onChange={(v) => setPiId(v)} className="input" />
@@ -346,7 +382,7 @@ export default function DocumentosPage() {
           <button type="submit" disabled={!piId || buscando} className="btn btn-primario sm:min-w-[130px]">
             {buscando ? <><Spinner /> Buscando...</> : <><Icone nome="buscar" className="w-4 h-4" /> Buscar</>}
           </button>
-        </form>
+        </form>}
 
         {transferGeral && <TransferGeral onAbrir={abrir} podeIr={(id) => pis.some((p) => p.id === id)} onIrParaPi={(id) => { setPiId(id); buscar(id); }} />}
         {!resultado && !buscando && !transferGeral && <EstadoVazio icone="pasta" titulo="Escolha um PI" texto="Selecione o PI e clique em Buscar para listar os arquivos." />}
@@ -635,7 +671,7 @@ export default function DocumentosPage() {
       {editandoRegistro?.tipo === "ocorrencia" && (
         <EditorOcorrencia oc={editandoRegistro.item} pis={pis} comoAprovador onFechar={() => setEditandoRegistro(null)} onSalvo={() => buscar(resultado.pi.id)} />
       )}
-    </PainelShell>
+    </Shell>
   );
 }
 
