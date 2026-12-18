@@ -3,7 +3,7 @@
 import { useState, useMemo, useRef, useEffect } from "react";
 import { useTabela, registrarLog, gravarTolerante } from "../../lib/dados";
 import { avisarAlocacao } from "../../lib/notificacoes";
-import EmpresasTerceiras from "../../components/EmpresasTerceiras";
+import EmpresasTerceiras, { RecursosDaEquipe } from "../../components/EmpresasTerceiras";
 import { useRouter } from "next/navigation";
 import { useAuth, pode } from "../../lib/AuthContext";
 import { supabase } from "../../lib/supabase";
@@ -15,6 +15,7 @@ import { Select, Modal, EstadoVazio, Esqueleto, Aviso, Campo, SeletorEquipes, Se
 import Icone from "../../components/Icone";
 import GraficoUtilizacao from "../../components/GraficoUtilizacao";
 import { ConfirmacaoDupla } from "../../components/AcoesMaster";
+import { horasDaPrevisao, JORNADAS_PREVISAO, DIAS_SEMANA_CURTO, FAIXAS_HORA, fmtH, podeVerCustos, fmtR$, valorHora, custoDasFaixas } from "../../lib/horas";
 
 function sobrepoe(iniA, fimA, iniB, fimB) { return iniA <= fimB && iniB <= fimA; }
 // etapas do PI na ordem do Cronograma (macro seguida das suas sub-etapas), com rótulo "Macro › Sub"
@@ -294,7 +295,7 @@ export default function RecursosPage({ searchParams }) {
   const [aba, setAbaEstado] = useState("cadastro");
   const abaDaUrl = searchParams?.aba;
   useEffect(() => {
-    setAbaEstado(abaDaUrl === "utilizacao" || abaDaUrl === "empresas" ? abaDaUrl : "cadastro");
+    setAbaEstado(["utilizacao", "empresas", "previsao", "custos"].includes(abaDaUrl) ? abaDaUrl : "cadastro");
   }, [abaDaUrl]);
   const setAba = (v) => {
     setAbaEstado(v);
@@ -325,7 +326,8 @@ export default function RecursosPage({ searchParams }) {
           <span className="text-xs text-muted">{recursos.length} cadastrados · {alocacoes.length} alocações</span>
         </div>
         <div className="flex gap-1 overflow-x-auto" role="tablist">
-          {[["cadastro", "Recursos e alocações", null], ["utilizacao", "Utilização", sobrealocados], ["empresas", "Empresas terceiras", null]].map(([v, l, n]) => (
+          {[["cadastro", "Recursos e alocações", null], ["previsao", "Previsão de horas", null], ["utilizacao", "Utilização", sobrealocados], ["empresas", "Empresas terceiras", null],
+            ...(podeVerCustos(usuario) ? [["custos", "Custos por hora 🔒", null]] : [])].map(([v, l, n]) => (
             <button key={v} role="tab" aria-selected={aba === v} onClick={() => setAba(v)}
               className={`relative px-4 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors ${aba === v ? "text-cyan" : "text-muted hover:text-textmain"}`}>
               {l}
@@ -336,9 +338,17 @@ export default function RecursosPage({ searchParams }) {
         </div>
       </div>
 
-      {aba === "empresas" ? (
+      {aba === "previsao" ? (
         <div className="flex-1 min-h-0 p-4 md:p-6 md:overflow-y-auto rolagem-fina">
-          <EmpresasTerceiras empresas={empresas} carregando={carregandoEmpresas} recursos={recursos} editavel={pode(usuario, "empresa.gerenciar")} usuario={usuario}
+          <PrevisaoHoras onMudouRecursos={recarregarRecursos} podeRecursos={editavel} recursos={recursos} empresas={empresas} pis={pis} usuarios={usuarios} usuario={usuario} podeEditar={podeAlocar || editavel} />
+        </div>
+      ) : aba === "custos" && podeVerCustos(usuario) ? (
+        <div className="flex-1 min-h-0 p-4 md:p-6 md:overflow-y-auto rolagem-fina">
+          <CustosHora empresas={empresas} usuario={usuario} />
+        </div>
+      ) : aba === "empresas" ? (
+        <div className="flex-1 min-h-0 p-4 md:p-6 md:overflow-y-auto rolagem-fina">
+          <EmpresasTerceiras empresas={empresas} carregando={carregandoEmpresas} recursos={recursos} editavel={pode(usuario, "empresa.gerenciar")} usuario={usuario} usuarios={usuarios} podeRecursos={editavel}
             onMudou={() => { recarregarEmpresas(); recarregarRecursos(); }} erroTabela={!!erroEmpresas} />
         </div>
       ) : aba === "utilizacao" ? (
@@ -598,7 +608,7 @@ export default function RecursosPage({ searchParams }) {
           onConfirmar={() => excluirRecurso(excluindoRecurso)} />
       )}
       {massaOpen && (
-        <AlocacaoEmMassaModal pis={pis} recursos={recursos} opcoesEtapa={opcoesEtapa} etapas={etapas} usuarios={usuarios} onAplicar={aplicarAlocacaoMassa} onCancelar={() => setMassaOpen(false)}
+        <AlocacaoEmMassaModal empresas={empresas} pis={pis} recursos={recursos} opcoesEtapa={opcoesEtapa} etapas={etapas} usuarios={usuarios} onAplicar={aplicarAlocacaoMassa} onCancelar={() => setMassaOpen(false)}
           preSelecionados={selecionadosIds} />
       )}
     </div>
@@ -710,7 +720,7 @@ function RecursoForm({ usuarios, recursoDoUsuario = () => null, recursoAtualId, 
   );
 }
 
-function AlocacaoEmMassaModal({ pis, recursos, opcoesEtapa, etapas, onAplicar, onCancelar, preSelecionados }) {
+function AlocacaoEmMassaModal({ pis, recursos, opcoesEtapa, etapas, onAplicar, onCancelar, preSelecionados, empresas = [] }) {
   const [piId, setPiId] = useState("");
   const [etapaId, setEtapaId] = useState("");
   const [modoM, setModoM] = useState("periodo_percentual");
@@ -720,11 +730,13 @@ function AlocacaoEmMassaModal({ pis, recursos, opcoesEtapa, etapas, onAplicar, o
   const [busca, setBusca] = useState("");
   const [filtroTipo, setFiltroTipo] = useState([]);
   const [filtroEquipeM, setFiltroEquipeM] = useState([]);
+  const [filtroEmpresaM, setFiltroEmpresaM] = useState([]); // aparece quando o tipo "terceira" está no filtro
+  const verEmpresas = filtroTipo.includes("mao_obra_terceira");
   const [selecionados, setSelecionados] = useState(preSelecionados || []);
   const [aplicando, setAplicando] = useState(false);
 
   const filtrados = recursos.filter((r) => r.ativo !== false &&
-    passa(filtroTipo, r.tipo) && (!filtroEquipeM.length || (r.equipes || []).some((e) => filtroEquipeM.includes(e))) &&
+    passa(filtroTipo, r.tipo) && (!verEmpresas || !filtroEmpresaM.length || r.tipo !== "mao_obra_terceira" || filtroEmpresaM.includes(r.empresa_terceira_id || "__sem")) && (!filtroEquipeM.length || (r.equipes || []).some((e) => filtroEquipeM.includes(e))) &&
     (!busca.trim() || (r.nome || "").toLowerCase().includes(busca.trim().toLowerCase()))
   );
   const toggle = (id) => setSelecionados((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id]);
@@ -741,7 +753,7 @@ function AlocacaoEmMassaModal({ pis, recursos, opcoesEtapa, etapas, onAplicar, o
   };
 
   return (
-    <Modal titulo="⚡ Alocação em massa" onFechar={onCancelar}
+    <Modal titulo="⚡ Alocação em massa" onFechar={onCancelar} largura="max-w-2xl"
       rodape={<>
         <button onClick={onCancelar} className="btn btn-fantasma">Cancelar</button>
         <button onClick={aplicar} disabled={!podeAplicar} className="btn btn-primario">
@@ -777,13 +789,15 @@ function AlocacaoEmMassaModal({ pis, recursos, opcoesEtapa, etapas, onAplicar, o
       </div>
 
       <div className="border-t border-line pt-4">
-        <div className="flex flex-col sm:flex-row gap-2 mb-2">
-          <input placeholder="Buscar recurso..." value={busca} onChange={(e) => setBusca(e.target.value)} className="input flex-1" />
-          <div className="sm:w-48 shrink-0"><FiltroMulti todos="Todos os tipos" valor={filtroTipo} onChange={setFiltroTipo} ariaLabel="Filtrar tipo"
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
+          <input placeholder="Buscar recurso..." value={busca} onChange={(e) => setBusca(e.target.value)} className="input sm:col-span-2" />
+          <div className="min-w-0"><FiltroMulti todos="Todos os tipos" valor={filtroTipo} onChange={setFiltroTipo} ariaLabel="Filtrar tipo"
             opcoes={disponiveis(TIPOS_RECURSO, new Set(recursos.filter((r) => r.ativo !== false && (!filtroEquipeM.length || (r.equipes || []).some((e) => filtroEquipeM.includes(e)))).map((r) => r.tipo)), filtroTipo)} /></div>
-          <div className="sm:w-48 shrink-0"><FiltroMulti todos="Todas as equipes" valor={filtroEquipeM} onChange={setFiltroEquipeM} ariaLabel="Filtrar equipe"
+          {verEmpresas && <div className="min-w-0 sm:col-span-2"><FiltroMulti todos="Todas as empresas terceiras" valor={filtroEmpresaM} onChange={setFiltroEmpresaM} ariaLabel="Filtrar empresa terceira"
+            opcoes={[...empresas.map((e) => [e.id, e.nome]), ["__sem", "Sem empresa"]]} /></div>}
+          <div className="min-w-0"><FiltroMulti todos="Todas as equipes" valor={filtroEquipeM} onChange={setFiltroEquipeM} ariaLabel="Filtrar equipe"
             opcoes={disponiveis(AREAS.map((a) => [a, a]), new Set(recursos.filter((r) => r.ativo !== false && passa(filtroTipo, r.tipo)).flatMap((r) => r.equipes || [])), filtroEquipeM)} /></div>
-          <BotaoLimpar qtd={[filtroTipo, filtroEquipeM].filter((f) => f.length).length + (busca ? 1 : 0)} onClick={() => { setFiltroTipo([]); setFiltroEquipeM([]); setBusca(""); }} className="self-center" />
+          <div className="sm:col-span-2 flex justify-end"><BotaoLimpar qtd={[filtroTipo, filtroEquipeM, filtroEmpresaM].filter((f) => f.length).length + (busca ? 1 : 0)} onClick={() => { setFiltroTipo([]); setFiltroEquipeM([]); setFiltroEmpresaM([]); setBusca(""); }} /></div>
         </div>
         <div className="flex justify-between items-center mb-2">
           <span className="text-xs text-muted">{filtrados.length} resultado(s) · <strong>{selecionados.length}</strong> selecionado(s)</span>
@@ -799,7 +813,7 @@ function AlocacaoEmMassaModal({ pis, recursos, opcoesEtapa, etapas, onAplicar, o
               <label key={r.id} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm cursor-pointer border transition-colors ${marcado ? "border-cyan/40 bg-cyan/5" : "border-transparent bg-panel hover:bg-line/40"}`}>
                 <input type="checkbox" className="accent-cyan w-4 h-4" checked={marcado} onChange={() => toggle(r.id)} />
                 <span className="flex-1 truncate">{r.nome}</span>
-                <span className="text-xs text-muted shrink-0">{rotuloTipo(r.tipo)}</span>
+                <span className="text-xs text-muted shrink-0 text-right">{rotuloTipo(r.tipo)}{r.empresa_terceira_id && <span className="block">{empresas.find((e) => e.id === r.empresa_terceira_id)?.nome}</span>}</span>
               </label>
             );
           })}
@@ -879,6 +893,321 @@ function EtapasParaAlocar({ etapas, selecao, setSelecao, existentes, usoNoPeriod
           );
         })}
       </div>
+    </div>
+  );
+}
+// ======================= PREVISÃO DE HORAS (equipes de campo) =======================
+// Aloca pessoas do cadastro (ou "N × função" quando ainda não se sabe quem) num cliente/PI, num período,
+// com os dias trabalhados. O sistema separa normais (dias úteis da jornada) e extras (sábado, domingo, feriado).
+const PRIMEIRO_DIA_MES = () => { const h = new Date(); return `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, "0")}-01`; };
+const ULTIMO_DIA_MES = (meses = 0) => { const h = new Date(); const d = new Date(h.getFullYear(), h.getMonth() + 1 + meses, 0); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const fmtDia = (iso) => (iso ? iso.split("-").reverse().join("/") : "—");
+export function dadosDoRecurso(r, usuarios = []) {
+  if (!r) return {};
+  const u = usuarios.find((x) => x.id === r.usuario_id);
+  return { tipo: r.tipo === "mao_obra_terceira" || u?.perfil === "terceiro" ? "terceira" : "propria", empresaId: r.empresa_terceira_id || null, funcao: r.atributos?.funcao || u?.funcao || "" };
+}
+
+function PrevisaoHoras({ recursos, empresas, pis, usuarios, usuario, podeEditar, podeRecursos, onMudouRecursos }) {
+  const { avisar } = useToast();
+  const { dados: previsoes, carregando, erro, recarregar } = useTabela("previsao_horas", { order: { coluna: "inicio" } });
+  const [de, setDe] = useState(PRIMEIRO_DIA_MES());
+  const [ate, setAte] = useState(ULTIMO_DIA_MES(2));
+  const [cliente, setCliente] = useState("");
+  const [editando, setEditando] = useState(null); // null | {} (nova) | linha
+  const [excluindo, setExcluindo] = useState(null);
+  const nomeEmp = (id) => empresas.find((e) => e.id === id)?.nome || "Terceira (sem empresa)";
+  const clientes = [...new Set(pis.map((p) => (p.cliente || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const noPeriodo = previsoes.filter((p) => p.inicio <= ate && p.fim >= de && (!cliente || p.cliente === cliente));
+  const linhas = noPeriodo.map((p) => {
+    const r = recursos.find((x) => x.id === p.recurso_id);
+    return { ...p, r, nome: r ? r.nome : `${p.quantidade || 1} × ${p.funcao || "função"}`, h: horasDaPrevisao(p, de, ate) };
+  });
+  const tot = (lista) => FAIXAS_HORA.reduce((o, [k]) => ({ ...o, [k]: lista.reduce((s, l) => s + l.h[k], 0) }), {});
+  const totalGeral = tot(linhas);
+  const porCliente = [...new Set(linhas.map((l) => l.cliente))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((c) => ({ cliente: c, itens: linhas.filter((l) => l.cliente === c) }));
+  // mesma pessoa em dois clientes ao mesmo tempo
+  const conflitos = new Set();
+  previsoes.forEach((a) => previsoes.forEach((b) => { if (a.id < b.id && a.recurso_id && a.recurso_id === b.recurso_id && a.inicio <= b.fim && b.inicio <= a.fim && a.dias_semana?.some?.((d) => b.dias_semana?.includes?.(d))) { conflitos.add(a.id); conflitos.add(b.id); } }));
+
+  const excluir = async (l) => {
+    const { error } = await supabase.from("previsao_horas").delete().eq("id", l.id);
+    if (error) { avisar(`Não deu para excluir: ${error.message}`, "erro"); return; }
+    registrarLog(usuario, "Excluiu previsão de horas", `${l.nome} · ${l.cliente} · ${fmtDia(l.inicio)}–${fmtDia(l.fim)}`);
+    setExcluindo(null); recarregar();
+  };
+
+  return (
+    <div className="max-w-6xl">
+      {erro && <Aviso tipo="erro" className="mb-3">A tabela da previsão ainda não existe. Rode o script <strong>previsao-horas.sql</strong> no Supabase.</Aviso>}
+      <div className="cartao p-4 mb-4 flex flex-wrap items-end gap-3">
+        <Campo rotulo="De"><input type="date" value={de} onChange={(e) => setDe(e.target.value)} className="input" /></Campo>
+        <Campo rotulo="Até"><input type="date" value={ate} onChange={(e) => setAte(e.target.value)} className="input" /></Campo>
+        <div className="flex gap-1 self-end pb-0.5">
+          {[["Este mês", 0], ["3 meses", 2], ["6 meses", 5]].map(([l, m]) => <button key={l} onClick={() => { setDe(PRIMEIRO_DIA_MES()); setAte(ULTIMO_DIA_MES(m)); }} className="chip">{l}</button>)}
+        </div>
+        <Campo rotulo="Cliente" className="min-w-[200px]">
+          <Select value={cliente} onChange={(e) => setCliente(e.target.value)} className="input"><option value="">Todos os clientes</option>{clientes.map((c) => <option key={c} value={c}>{c}</option>)}</Select>
+        </Campo>
+        {podeEditar && <button onClick={() => setEditando({})} className="btn btn-primario ml-auto"><Icone nome="mais2" className="w-4 h-4" /> Alocar na previsão</button>}
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4">
+        {FAIXAS_HORA.map(([k, l]) => <div key={k} className="cartao p-3"><div className="texto-apoio">{l}</div><div className="font-head font-bold text-xl tabular-nums">{fmtH(totalGeral[k], 0)}</div></div>)}
+        <div className="cartao p-3 bg-cyan/5"><div className="texto-apoio">Total previsto</div><div className="font-head font-bold text-xl tabular-nums text-cyan">{fmtH(FAIXAS_HORA.reduce((s, [k]) => s + totalGeral[k], 0), 0)}</div></div>
+      </div>
+      <div className="texto-apoio mb-3">Relatórios por cliente, empresa terceira e equipe própria, e o comparativo previsto × realizado: <a href="/relatorios/horas?visao=previsao" className="text-cyan underline">Relatórios › Horas</a>.</div>
+
+      {carregando && <Esqueleto linhas={4} altura={52} />}
+      {!carregando && !linhas.length && <EstadoVazio icone="relogio" titulo="Nada previsto no período" texto={podeEditar ? "Use \"Alocar na previsão\" para escolher os recursos, o cliente e os dias." : "Ainda não há previsão de horas neste período."} />}
+      {porCliente.map((g) => {
+        const t = tot(g.itens);
+        return (
+          <section key={g.cliente} className="cartao mb-3 overflow-hidden">
+            <div className="px-4 py-2.5 bg-panel border-b border-line flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="titulo-quadro">{g.cliente}</span>
+              <span className="text-xs text-muted">{g.itens.length} alocação(ões)</span>
+              <span className="text-xs ml-auto tabular-nums">{FAIXAS_HORA.map(([k, l]) => `${l}: ${fmtH(t[k], 0)}`).join(" · ")}</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm min-w-[860px]">
+                <thead><tr className="text-left border-b border-line">
+                  {["Recurso", "Equipe", "Período", "Dias", "Normais", "Extras", ""].map((h) => <th key={h} className="px-3 py-2 titulo-secao">{h}</th>)}
+                </tr></thead>
+                <tbody>
+                  {g.itens.map((l) => {
+                    const pi = pis.find((p) => p.id === l.pi_id);
+                    return (
+                      <tr key={l.id} className="border-b border-line/60 hover:bg-panel/50">
+                        <td className="px-3 py-2"><div className="font-semibold">{l.nome}{conflitos.has(l.id) && <span className="selo bg-red/10 text-red ml-2" title="A mesma pessoa está prevista em outro cliente nos mesmos dias">⚠ conflito</span>}</div>
+                          <div className="texto-apoio">{[l.funcao || dadosDoRecurso(l.r, usuarios).funcao, pi && pi.codigo].filter(Boolean).join(" · ")}</div></td>
+                        <td className="px-3 py-2">{l.tipo === "terceira" ? nomeEmp(l.empresa_terceira_id) : "Contric (própria)"}</td>
+                        <td className="px-3 py-2 whitespace-nowrap tabular-nums">{fmtDia(l.inicio)} – {fmtDia(l.fim)}<div className="texto-apoio">{JORNADAS_PREVISAO[l.jornada] || l.jornada}</div></td>
+                        <td className="px-3 py-2"><div className="flex gap-0.5">{[1, 2, 3, 4, 5, 6, 0].map((d) => <span key={d} className={`w-6 text-center text-[10px] rounded ${(l.dias_semana || []).includes(d) ? (d === 0 || d === 6 ? "bg-amber/15 text-amber font-bold" : "bg-cyan/10 text-cyan font-bold") : "text-muteddim"}`}>{DIAS_SEMANA_CURTO[d].slice(0, 3)}</span>)}</div>
+                          {l.trabalha_feriado && <div className="texto-apoio text-amber">+ feriados</div>}</td>
+                        <td className="px-3 py-2 tabular-nums whitespace-nowrap">{fmtH(l.h.normais, 1)}<div className="texto-apoio">{l.h.diasUteis} dia(s) útil(eis)</div></td>
+                        <td className="px-3 py-2 tabular-nums whitespace-nowrap">{fmtH(l.h.extrasUtil + l.h.extrasSab + l.h.extrasDom, 1)}
+                          <div className="texto-apoio">{[l.h.extrasUtil && `útil ${fmtH(l.h.extrasUtil, 0)}`, l.h.extrasSab && `sáb ${fmtH(l.h.extrasSab, 0)}`, l.h.extrasDom && `dom/fer ${fmtH(l.h.extrasDom, 0)}`].filter(Boolean).join(" · ") || "—"}</div></td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">{podeEditar && <>
+                          <button onClick={() => setEditando(l)} className="btn btn-fantasma btn-sm" aria-label="Editar"><Icone nome="editar" className="w-4 h-4" /></button>
+                          <button onClick={() => setExcluindo(l)} className="btn btn-fantasma btn-sm text-red" aria-label="Excluir"><Icone nome="lixo" className="w-4 h-4" /></button></>}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        );
+      })}
+      {editando && <ModalPrevisao inicial={editando} recursos={recursos} empresas={empresas} pis={pis} usuarios={usuarios} usuario={usuario} clientes={clientes}
+        previsoes={previsoes} podeRecursos={podeRecursos} onMudouRecursos={onMudouRecursos} onFechar={() => setEditando(null)} onSalvo={() => { setEditando(null); recarregar(); }} />}
+      {excluindo && (
+        <Modal titulo="Excluir da previsão?" onFechar={() => setExcluindo(null)} rodape={<><button onClick={() => setExcluindo(null)} className="btn btn-fantasma">Cancelar</button><button onClick={() => excluir(excluindo)} className="btn btn-perigo">Excluir</button></>}>
+          <p className="text-sm">{excluindo.nome} · {excluindo.cliente} · {fmtDia(excluindo.inicio)} a {fmtDia(excluindo.fim)}. As horas lançadas (realizado) não são afetadas.</p>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function ModalPrevisao({ inicial, recursos, empresas, pis, usuarios, usuario, clientes, previsoes, onFechar, onSalvo, podeRecursos, onMudouRecursos }) {
+  const [gerirEquipe, setGerirEquipe] = useState(null); // "propria" | empresa
+  const { avisar } = useToast();
+  const edicao = !!inicial.id;
+  const [cliente, setCliente] = useState(inicial.cliente || "");
+  const [piId, setPiId] = useState(inicial.pi_id || "");
+  const [inicio, setInicio] = useState(inicial.inicio || hojeISO());
+  const [fim, setFim] = useState(inicial.fim || ULTIMO_DIA_MES(0));
+  const [jornada, setJornada] = useState(inicial.jornada || "8h");
+  const [dias, setDias] = useState(Array.isArray(inicial.dias_semana) ? inicial.dias_semana : [1, 2, 3, 4, 5]);
+  const [feriado, setFeriado] = useState(!!inicial.trabalha_feriado);
+  const [horasFds, setHorasFds] = useState(inicial.horas_fds ?? 8);
+  const [extrasUtil, setExtrasUtil] = useState(inicial.extras_dia_util ?? 0);
+  const [obs, setObs] = useState(inicial.observacao || "");
+  const [modo, setModo] = useState(edicao ? (inicial.recurso_id ? "pessoas" : "quantidade") : "pessoas");
+  const [sel, setSel] = useState(inicial.recurso_id ? [inicial.recurso_id] : []);
+  const [busca, setBusca] = useState("");
+  const [filtroEquipe, setFiltroEquipe] = useState(""); // "" | propria | empresa id
+  const [qtds, setQtds] = useState(edicao && !inicial.recurso_id ? [{ tipo: inicial.tipo || "propria", empresa: inicial.empresa_terceira_id || "", funcao: inicial.funcao || "", quantidade: inicial.quantidade || 1 }] : [{ tipo: "propria", empresa: "", funcao: "", quantidade: 1 }]);
+  const [salvando, setSalvando] = useState(false);
+
+  const maoDeObra = recursos.filter((r) => (r.tipo === "mao_obra_propria" || r.tipo === "mao_obra_terceira") && (r.ativo !== false || sel.includes(r.id)));
+  const termo = busca.trim().toLowerCase();
+  const visiveis = maoDeObra.filter((r) => { const d = dadosDoRecurso(r, usuarios); return (!termo || [r.nome, d.funcao].some((c) => String(c || "").toLowerCase().includes(termo))) && (!filtroEquipe || (filtroEquipe === "propria" ? d.tipo === "propria" : d.empresaId === filtroEquipe)); })
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  const pisDoCliente = pis.filter((p) => (p.cliente || "").trim() === cliente).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), "pt-BR", { numeric: true }));
+  const base = { inicio, fim, jornada, dias_semana: dias, trabalha_feriado: feriado, horas_fds: Number(horasFds) || 0, extras_dia_util: Number(extrasUtil) || 0 };
+  const nPessoas = modo === "pessoas" ? sel.length : qtds.reduce((s, q) => s + (q.funcao ? Number(q.quantidade) || 0 : 0), 0);
+  const prev = horasDaPrevisao({ ...base, quantidade: Math.max(1, nPessoas) }, null, null);
+  const ocupado = (rid) => previsoes.some((p) => p.recurso_id === rid && p.id !== inicial.id && p.inicio <= fim && p.fim >= inicio);
+  const ok = cliente && inicio && fim && fim >= inicio && dias.length + (feriado ? 1 : 0) > 0 && (modo === "pessoas" ? sel.length > 0 : qtds.some((q) => q.funcao && Number(q.quantidade) > 0 && (q.tipo === "propria" || q.empresa)));
+
+  const salvar = async () => {
+    if (!ok) return;
+    setSalvando(true);
+    const comum = { ...base, cliente, pi_id: piId || null, observacao: obs.trim() || null };
+    const linhas = modo === "pessoas"
+      ? sel.map((rid) => { const d = dadosDoRecurso(recursos.find((r) => r.id === rid), usuarios); return { ...comum, recurso_id: rid, tipo: d.tipo, empresa_terceira_id: d.empresaId, funcao: d.funcao || null, quantidade: 1 }; })
+      : qtds.filter((q) => q.funcao && Number(q.quantidade) > 0).map((q) => ({ ...comum, recurso_id: null, tipo: q.tipo, empresa_terceira_id: q.tipo === "terceira" ? q.empresa || null : null, funcao: q.funcao, quantidade: Number(q.quantidade) }));
+    let error;
+    if (edicao) {
+      const [primeira, ...resto] = linhas;
+      ({ error } = await supabase.from("previsao_horas").update(primeira).eq("id", inicial.id));
+      if (!error && resto.length) ({ error } = await supabase.from("previsao_horas").insert(resto.map((l) => ({ ...l, criado_por: usuario?.id }))));
+    } else ({ error } = await supabase.from("previsao_horas").insert(linhas.map((l) => ({ ...l, criado_por: usuario?.id }))));
+    setSalvando(false);
+    if (error) { avisar(/previsao_horas/.test(error.message) ? "Rode o script previsao-horas.sql no Supabase." : `Não deu para salvar: ${error.message}`, "erro"); return; }
+    registrarLog(usuario, edicao ? "Editou previsão de horas" : "Previsão de horas", `${cliente} · ${linhas.length} linha(s) · ${fmtDia(inicio)}–${fmtDia(fim)}`);
+    avisar(edicao ? "Previsão atualizada." : `${linhas.length} alocação(ões) na previsão de ${cliente}.`);
+    onSalvo();
+  };
+
+  return (
+    <Modal titulo={edicao ? "Editar previsão" : "Alocar recursos na previsão"} onFechar={onFechar} largura="max-w-4xl"
+      rodape={<>
+        <span className="text-sm mr-auto self-center tabular-nums">{nPessoas} pessoa(s) · <strong>{fmtH(prev.normais, 0)}</strong> normais · <strong className="text-amber">{fmtH(prev.extrasUtil + prev.extrasSab + prev.extrasDom, 0)}</strong> extras</span>
+        <button onClick={onFechar} className="btn btn-fantasma">Cancelar</button>
+        <button onClick={salvar} disabled={!ok || salvando} className="btn btn-primario">{salvando ? "Salvando..." : edicao ? "Salvar" : "Alocar"}</button>
+      </>}>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className="flex flex-col gap-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Campo rotulo="Cliente *" className="col-span-2">
+              <Select value={cliente} onChange={(e) => { setCliente(e.target.value); setPiId(""); }} className="input"><option value="">Escolha o cliente</option>{clientes.map((c) => <option key={c} value={c}>{c}</option>)}</Select>
+            </Campo>
+            <Campo rotulo="PI (opcional)" className="col-span-2">
+              <Select value={piId} onChange={(e) => setPiId(e.target.value)} className="input" disabled={!cliente}><option value="">— só o cliente —</option>{pisDoCliente.map((p) => <option key={p.id} value={p.id}>{p.codigo}{p.projeto ? ` · ${p.projeto}` : ""}</option>)}</Select>
+            </Campo>
+            <Campo rotulo="Início *"><input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} className="input" /></Campo>
+            <Campo rotulo="Fim *"><input type="date" value={fim} min={inicio} onChange={(e) => setFim(e.target.value)} className="input" /></Campo>
+          </div>
+          <div>
+            <span className="rotulo">Jornada (horas normais)</span>
+            <div className="flex flex-col gap-1">{Object.entries(JORNADAS_PREVISAO).map(([v, l]) => <label key={v} className="flex items-center gap-2 text-sm cursor-pointer"><input type="radio" checked={jornada === v} onChange={() => setJornada(v)} className="accent-cyan" /> {l}</label>)}</div>
+          </div>
+          <div>
+            <span className="rotulo">Dias que serão trabalhados</span>
+            <div className="flex flex-wrap gap-1">
+              {[1, 2, 3, 4, 5, 6, 0].map((d) => <button key={d} type="button" aria-pressed={dias.includes(d)} onClick={() => setDias((x) => (x.includes(d) ? x.filter((y) => y !== d) : [...x, d]))}
+                className={`chip ${dias.includes(d) ? (d === 0 || d === 6 ? "!bg-amber/15 !text-amber !border-amber/40" : "chip-ativo") : ""}`}>{DIAS_SEMANA_CURTO[d]}</button>)}
+              <button type="button" aria-pressed={feriado} onClick={() => setFeriado((v) => !v)} className={`chip ${feriado ? "!bg-amber/15 !text-amber !border-amber/40" : ""}`}>Feriados</button>
+            </div>
+            <div className="texto-apoio mt-1">Sábado, domingo e feriado contam como <strong>hora extra</strong>. Feriados nacionais, de SP e os cadastrados em Configurações.</div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Campo rotulo="Horas/dia em sáb, dom e feriado"><input type="number" min="0" max="24" step="0.5" value={horasFds} onChange={(e) => setHorasFds(e.target.value)} className="input" /></Campo>
+            <Campo rotulo="Extras por dia útil"><input type="number" min="0" max="12" step="0.5" value={extrasUtil} onChange={(e) => setExtrasUtil(e.target.value)} className="input" /></Campo>
+          </div>
+          <Campo rotulo="Observação"><input value={obs} onChange={(e) => setObs(e.target.value)} className="input" placeholder="Ex.: parada de manutenção" /></Campo>
+          <div className="rounded-xl bg-panel p-3 text-sm grid grid-cols-2 gap-x-3 gap-y-1 tabular-nums">
+            <span>Dias úteis: <strong>{prev.diasUteis}</strong></span><span>Sábados: <strong>{prev.diasSab}</strong></span>
+            <span>Dom./feriados: <strong>{prev.diasDom}</strong></span><span>Pessoas: <strong>{nPessoas}</strong></span>
+            {FAIXAS_HORA.map(([k, l]) => <span key={k}>{l}: <strong>{fmtH(prev[k], 0)}</strong></span>)}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2 min-h-0">
+          {!edicao && <div className="flex p-1 rounded-xl bg-panel border border-line">{[["pessoas", "Pessoas do cadastro"], ["quantidade", "Quantidade por função"]].map(([v, l]) => (
+            <button key={v} type="button" onClick={() => setModo(v)} className={`flex-1 rounded-lg py-1.5 text-sm font-semibold ${modo === v ? "bg-white text-cyan shadow-sm" : "text-muted"}`}>{l}</button>))}</div>}
+          {modo === "pessoas" ? (<>
+            <div className="flex gap-2">
+              <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar nome ou função" className="input flex-1" />
+              <Select value={filtroEquipe} onChange={(e) => setFiltroEquipe(e.target.value)} className="input w-44"><option value="" data-fixo>Todas as equipes</option><option value="propria" data-fixo>Contric (própria)</option>{empresas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</Select>
+            </div>
+            {filtroEquipe && <button type="button" onClick={() => setGerirEquipe(filtroEquipe === "propria" ? "propria" : empresas.find((e) => e.id === filtroEquipe))} className="text-xs text-cyan underline self-start">
+              Gerenciar recursos de {filtroEquipe === "propria" ? "Contric (própria)" : empresas.find((e) => e.id === filtroEquipe)?.nome} (incluir, editar, ativar)</button>}
+            {gerirEquipe && <RecursosDaEquipe empresa={gerirEquipe === "propria" ? null : gerirEquipe} recursos={recursos} usuarios={usuarios} usuario={usuario} editavel={podeRecursos} onFechar={() => setGerirEquipe(null)} onMudou={onMudouRecursos} />}
+            {!edicao && <div className="flex gap-2 text-xs"><button type="button" onClick={() => setSel([...new Set([...sel, ...visiveis.map((r) => r.id)])])} className="text-cyan underline">Marcar os {visiveis.length} visíveis</button><button type="button" onClick={() => setSel([])} className="text-muted underline">Limpar</button><span className="ml-auto text-muted">{sel.length} selecionado(s)</span></div>}
+            <div className="border border-line rounded-xl divide-y divide-line/60 overflow-y-auto rolagem-fina max-h-[52vh]">
+              {visiveis.map((r) => { const d = dadosDoRecurso(r, usuarios), on = sel.includes(r.id); return (
+                <label key={r.id} className={`flex items-center gap-2 px-3 py-2 text-sm cursor-pointer ${on ? "bg-cyan/5" : "hover:bg-panel"}`}>
+                  <input type={edicao ? "radio" : "checkbox"} checked={on} onChange={() => setSel(edicao ? [r.id] : on ? sel.filter((x) => x !== r.id) : [...sel, r.id])} className="accent-cyan" />
+                  <span className="flex-1 min-w-0"><span className="font-semibold">{r.nome}</span><span className="block texto-apoio truncate">{[d.funcao, d.tipo === "terceira" ? (empresas.find((e) => e.id === d.empresaId)?.nome || "Terceira") : "Contric"].filter(Boolean).join(" · ")}</span></span>
+                  {ocupado(r.id) && <span className="selo bg-amber/10 text-amber" title="Já está na previsão de outro cliente em parte deste período">ocupado</span>}
+                </label>); })}
+              {!visiveis.length && <div className="p-4 text-sm text-muteddim text-center">Nenhum recurso de mão de obra encontrado.</div>}
+            </div>
+          </>) : (
+            <div className="flex flex-col gap-2">
+              <div className="texto-apoio">Quando ainda não sabe quem vai: informe a equipe, a função e quantas pessoas.</div>
+              {qtds.map((q, i) => (
+                <div key={i} className="grid grid-cols-[1fr_1fr_70px_auto] gap-2 items-end rounded-xl border border-line p-2">
+                  <Campo rotulo="Equipe"><Select value={q.tipo === "propria" ? "propria" : q.empresa} onChange={(e) => setQtds(qtds.map((x, k) => (k === i ? { ...x, tipo: e.target.value === "propria" ? "propria" : "terceira", empresa: e.target.value === "propria" ? "" : e.target.value } : x)))} className="input">
+                    <option value="propria" data-fixo>Contric (própria)</option>{empresas.filter((e) => e.ativa !== false).map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</Select></Campo>
+                  <Campo rotulo="Função"><Select value={q.funcao} onChange={(e) => setQtds(qtds.map((x, k) => (k === i ? { ...x, funcao: e.target.value } : x)))} className="input"><option value="">Escolha</option>{FUNCOES.map((f) => <option key={f} value={f}>{f}</option>)}</Select></Campo>
+                  <Campo rotulo="Qtd."><input type="number" min="1" max="200" value={q.quantidade} onChange={(e) => setQtds(qtds.map((x, k) => (k === i ? { ...x, quantidade: e.target.value } : x)))} className="input" /></Campo>
+                  {!edicao && qtds.length > 1 ? <button type="button" onClick={() => setQtds(qtds.filter((_, k) => k !== i))} className="btn btn-fantasma btn-sm text-red mb-1" aria-label="Remover linha">✕</button> : <span />}
+                </div>
+              ))}
+              {!edicao && <button type="button" onClick={() => setQtds([...qtds, { tipo: "propria", empresa: "", funcao: "", quantidade: 1 }])} className="btn btn-contorno btn-sm self-start"><Icone nome="mais2" className="w-4 h-4" /> Outra função</button>}
+            </div>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// ======================= CUSTO POR HORA (somente master, diretor e gerentes) =======================
+function CustosHora({ empresas, usuario }) {
+  const { avisar } = useToast();
+  const { dados: custos, carregando, erro, recarregar } = useTabela("custos_hora");
+  const [equipe, setEquipe] = useState("propria"); // propria | id da empresa terceira
+  const [edicoes, setEdicoes] = useState({}); // funcao → { valor_normal, valor_extra50, valor_extra100 }
+  const [salvando, setSalvando] = useState(false);
+  const tipo = equipe === "propria" ? "propria" : "terceira", empresaId = tipo === "terceira" ? equipe : null;
+  const doGrupo = custos.filter((c) => c.tipo === tipo && (tipo === "propria" || c.empresa_terceira_id === empresaId));
+  const funcoes = [...new Set([...FUNCOES, ...doGrupo.map((c) => c.funcao)])].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const atual = (f) => doGrupo.find((c) => String(c.funcao).toLowerCase() === f.toLowerCase());
+  const val = (f, k) => (edicoes[f]?.[k] !== undefined ? edicoes[f][k] : atual(f)?.[k] ?? "");
+  const mudar = (f, k, v) => setEdicoes((e) => ({ ...e, [f]: { ...e[f], [k]: v } }));
+  const trocarEquipe = (v) => { if (Object.keys(edicoes).length && !window.confirm("Descartar os valores não salvos?")) return; setEdicoes({}); setEquipe(v); };
+  const salvar = async () => {
+    setSalvando(true);
+    let falhas = 0;
+    for (const [f, e] of Object.entries(edicoes)) {
+      const num = (k) => { const v = e[k] !== undefined ? e[k] : atual(f)?.[k]; return v === "" || v === null || v === undefined ? null : Number(v); };
+      const dados = { tipo, empresa_terceira_id: empresaId, funcao: f, valor_normal: num("valor_normal") ?? 0, valor_extra50: num("valor_extra50"), valor_extra100: num("valor_extra100"), atualizado_por: usuario?.nome, updated_at: new Date().toISOString() };
+      const ex = atual(f);
+      const { error } = ex ? await supabase.from("custos_hora").update(dados).eq("id", ex.id) : await supabase.from("custos_hora").insert(dados);
+      if (error) falhas++;
+    }
+    setSalvando(false);
+    if (falhas) { avisar(`${falhas} valor(es) não foram salvos. Confira se o script previsao-horas.sql foi rodado.`, "erro"); return; }
+    registrarLog(usuario, "Custos por hora", `${tipo === "propria" ? "Contric (própria)" : empresas.find((x) => x.id === empresaId)?.nome}: ${Object.keys(edicoes).length} função(ões)`);
+    avisar("Custos salvos."); setEdicoes({}); recarregar();
+  };
+  const alterados = Object.keys(edicoes).length;
+  return (
+    <div className="max-w-4xl">
+      <Aviso tipo="info" className="mb-3">🔒 Visível somente para Master, Diretor e Gerentes (também bloqueado no banco). Usado na previsão e no comparativo previsto × realizado em R$. Hora extra vazia = normal × 1,5 (dia útil e sábado) e × 2 (domingo e feriado).</Aviso>
+      {erro && <Aviso tipo="erro" className="mb-3">Tabela de custos não encontrada. Rode o script <strong>previsao-horas.sql</strong> no Supabase.</Aviso>}
+      <div className="cartao p-4 mb-3 flex flex-wrap items-end gap-3">
+        <Campo rotulo="Equipe" className="min-w-[260px]">
+          <Select value={equipe} onChange={(e) => trocarEquipe(e.target.value)} className="input"><option value="propria" data-fixo>Contric — funcionários próprios (por função)</option>{empresas.map((e) => <option key={e.id} value={e.id}>{e.nome} (terceira)</option>)}</Select>
+        </Campo>
+        <button onClick={salvar} disabled={!alterados || salvando} className="btn btn-primario ml-auto">{salvando ? "Salvando..." : `Salvar${alterados ? ` (${alterados})` : ""}`}</button>
+      </div>
+      {carregando ? <Esqueleto linhas={6} altura={40} /> : (
+        <div className="cartao overflow-x-auto">
+          <table className="w-full text-sm min-w-[620px]">
+            <thead><tr className="text-left border-b border-line">
+              <th className="px-3 py-2 titulo-secao">Função</th><th className="px-3 py-2 titulo-secao text-right">R$/h normal</th>
+              <th className="px-3 py-2 titulo-secao text-right">R$/h extra 50% <span className="font-normal normal-case">(útil e sáb.)</span></th><th className="px-3 py-2 titulo-secao text-right">R$/h extra 100% <span className="font-normal normal-case">(dom. e feriado)</span></th>
+            </tr></thead>
+            <tbody>{funcoes.map((f) => (
+              <tr key={f} className={`border-b border-line/60 ${edicoes[f] ? "bg-amber/5" : ""}`}>
+                <td className="px-3 py-1.5 font-semibold">{f}{atual(f)?.atualizado_por && <div className="texto-apoio font-normal">{atual(f).atualizado_por}</div>}</td>
+                {["valor_normal", "valor_extra50", "valor_extra100"].map((k) => (
+                  <td key={k} className="px-3 py-1.5"><input type="number" min="0" step="0.01" value={val(f, k)} onChange={(e) => mudar(f, k, e.target.value)} aria-label={`${f} ${k}`}
+                    placeholder={k === "valor_normal" ? "0,00" : val(f, "valor_normal") ? (Number(val(f, "valor_normal")) * (k === "valor_extra50" ? 1.5 : 2)).toFixed(2) : "auto"} className="input !py-1.5 text-right" /></td>
+                ))}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

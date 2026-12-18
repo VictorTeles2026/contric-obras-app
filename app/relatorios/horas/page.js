@@ -1,6 +1,9 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { useAuth } from "../../../lib/AuthContext";
+import { horasDaPrevisao, faixasDoLancamento, FAIXAS_HORA, valorHora, custoDasFaixas, podeVerCustos, fmtR$ } from "../../../lib/horas";
+import { STATUS_OPERACIONAL, statusDoPi, operacionalDoPi } from "../../../lib/constantes";
 import { useTabela } from "../../../lib/dados";
 import { hojeISO, addDias, isoLocal, dataLocal, formatarData, horaCurta } from "../../../lib/datas";
 import { horasDoLancamento, fmtH } from "../../../lib/horas";
@@ -47,7 +50,8 @@ export default function ControleHorasPage() {
   const [contrato, setContrato] = useState([]); // PI Pai: soma as horas das obras do contrato
   const [agrupar, setAgrupar] = useState("pessoa");
   const [somar, setSomar] = useState("total");
-  const [visao, setVisao] = useState("lancadas"); // lancadas | orcadas
+  const [visao, setVisao] = useState("lancadas"); // lancadas | orcadas | previsao | comparativo
+  useEffect(() => { const v = new URLSearchParams(window.location.search).get("visao"); if (["previsao", "comparativo", "orcadas"].includes(v)) setVisao(v); }, []);
 
   const clientes = [...new Set(pis.map((p) => p.cliente).filter(Boolean))].sort();
   const recursosMaoDeObra = recursos.filter((r) => r.usuario_id && (r.tipo === "mao_obra_propria" || r.tipo === "mao_obra_terceira"));
@@ -135,11 +139,11 @@ export default function ControleHorasPage() {
         <CabecalhoPagina titulo="Relatórios" subtitulo="Orçado × realizado de cada PI e controle das horas lançadas."
           acoes={visao === "lancadas" && <button onClick={exportar} disabled={!filtradas.length || exportando} className="btn btn-contorno"><Icone nome="download" className="w-4 h-4" /> {exportando ? "Gerando..." : "Exportar Excel"}</button>} />
         <AbasRelatorios />
-        <div className="max-w-sm mb-4">
-          <Segmentado valor={visao} onChange={setVisao} opcoes={[["lancadas", "Horas lançadas"], ["orcadas", "Horas orçadas"]]} />
+        <div className="max-w-3xl mb-4">
+          <Segmentado valor={visao} onChange={setVisao} opcoes={[["lancadas", "Horas lançadas"], ["orcadas", "Horas orçadas"], ["previsao", "Previsão"], ["comparativo", "Previsto × realizado"]]} />
         </div>
 
-        {visao === "orcadas" ? <HorasOrcadas pis={pis} /> : <>
+        {visao === "previsao" || visao === "comparativo" ? <RelatorioPrevisao modo={visao} pis={pis} recursos={recursos} empresas={empresas} usuarios={usuarios} apontamentos={apontamentos} /> : visao === "orcadas" ? <HorasOrcadas pis={pis} /> : <>
         {/* ---------- filtros ---------- */}
         <div className="cartao p-4 mb-4">
           <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
@@ -323,13 +327,15 @@ export default function ControleHorasPage() {
 
 // ---------------- Horas orçadas: tipos de hora (MOI + Contric da abertura do PI) × PIs ----------------
 // Orçamento não tem data, pessoa nem aprovação: valem só os filtros de PI, cliente e status do PI.
-const STATUS_PI = [["nao_iniciado", "Não iniciados"], ["ativo", "Ativos"], ["concluido", "Concluídos"], ["pausado", "Pausados"], ["cancelado", "Cancelados"]];
+const STATUS_PI = [["ativo", "Ativos"], ["concluido", "Concluídos"], ["cancelado", "Cancelados"]];
+const OPS_PI = Object.entries(STATUS_OPERACIONAL);
 function HorasOrcadas({ pis }) {
   const { dados: categorias, carregando } = useTabela("categorias_orcamento", { order: { coluna: "ordem" } });
   const { dados: orcamentos } = useTabela("orcamento_pi_item");
   const [piId, setPiId] = useState([]);
   const [cliente, setCliente] = useState([]);
   const [statusPi, setStatusPi] = useState(["ativo"]);
+  const [opOper, setOpOper] = useState([]); // status operacional
   const [agrupar, setAgrupar] = useState("pi"); // pi | cliente
   const [exportando, setExportando] = useState(false);
 
@@ -338,13 +344,13 @@ function HorasOrcadas({ pis }) {
   // contrato: o PI Pai não tem orçamento próprio — escolher o contrato mostra as obras dele
   const [contrato, setContrato] = useState([]);
   const contratos = pis.filter((p) => pis.some((f) => f.pi_pai_id === p.id));
-  const pisFiltrados = pis.filter((p) => passa(piId, p.id) && passa(cliente, p.cliente) && passa(statusPi, p.status || "ativo") && passa(contrato, p.pi_pai_id));
+  const pisFiltrados = pis.filter((p) => passa(piId, p.id) && passa(cliente, p.cliente) && passa(statusPi, statusDoPi(p)) && passa(opOper, operacionalDoPi(p)) && passa(contrato, p.pi_pai_id));
   // encadeados: opções de cada filtro respeitam os outros dois
   const existe = (fn, campo) => new Set(pis.filter(fn).map(campo));
-  const opPi = existe((p) => passa(cliente, p.cliente) && passa(statusPi, p.status || "ativo"), (p) => p.id);
-  const opCliente = existe((p) => passa(piId, p.id) && passa(statusPi, p.status || "ativo"), (p) => p.cliente);
-  const opStatus = existe((p) => passa(piId, p.id) && passa(cliente, p.cliente), (p) => p.status || "ativo");
-  const qtdFiltros = [piId, cliente, statusPi, contrato].filter((f) => f.length).length;
+  const opPi = existe((p) => passa(cliente, p.cliente) && passa(statusPi, statusDoPi(p)) && passa(opOper, operacionalDoPi(p)), (p) => p.id);
+  const opCliente = existe((p) => passa(piId, p.id) && passa(statusPi, statusDoPi(p)) && passa(opOper, operacionalDoPi(p)), (p) => p.cliente);
+  const opStatus = existe((p) => passa(piId, p.id) && passa(cliente, p.cliente), (p) => statusDoPi(p));
+  const qtdFiltros = [piId, cliente, statusPi, contrato, opOper].filter((f) => f.length).length;
   // colunas: um PI cada, ou um cliente somando os PIs dele
   const colunas = agrupar === "cliente"
     ? [...new Set(pisFiltrados.map((p) => p.cliente || "—"))].sort().map((c) => ({ chave: c, titulo: c, sub: `${pisFiltrados.filter((p) => (p.cliente || "—") === c).length} PI(s)`, ids: pisFiltrados.filter((p) => (p.cliente || "—") === c).map((p) => p.id) }))
@@ -381,8 +387,9 @@ function HorasOrcadas({ pis }) {
           <Campo rotulo="Cliente"><FiltroMulti opcoes={disponiveis(clientes.map((c) => [c, c]), opCliente, cliente)} valor={cliente} onChange={setCliente} ariaLabel="Filtrar cliente" /></Campo>
           {contratos.length > 0 && <Campo rotulo="Contrato (PI Pai)"><FiltroMulti todos="Todos" opcoes={contratos.map((p) => [p.id, `${p.codigo} — ${p.cliente || ""}`, p.projeto])} valor={contrato} onChange={setContrato} ariaLabel="Filtrar contrato" /></Campo>}
           <Campo rotulo="Status do PI"><FiltroMulti opcoes={disponiveis(STATUS_PI, opStatus, statusPi)} valor={statusPi} onChange={setStatusPi} ariaLabel="Filtrar status do PI" /></Campo>
+          <Campo rotulo="Status operacional"><FiltroMulti opcoes={OPS_PI} valor={opOper} onChange={setOpOper} ariaLabel="Filtrar status operacional" /></Campo>
         </div>
-        <div className="flex justify-end mt-3"><BotaoLimpar qtd={qtdFiltros} onClick={() => { setPiId([]); setCliente([]); setStatusPi([]); setContrato([]); }} /></div>
+        <div className="flex justify-end mt-3"><BotaoLimpar qtd={qtdFiltros} onClick={() => { setPiId([]); setCliente([]); setStatusPi([]); setContrato([]); setOpOper([]); }} /></div>
       </div>
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <span className="text-sm font-semibold">Colunas por:</span>
@@ -434,6 +441,133 @@ function HorasOrcadas({ pis }) {
           </div>
         </section>
       )}
+    </>
+  );
+}
+
+// ---------------- Previsão de horas e Previsto × Realizado (por cliente, empresa terceira, equipe própria, recurso) ----------------
+// Previsto: Recursos › Previsão de horas. Realizado: horas lançadas (exceto reprovadas), nas mesmas faixas:
+// sábado → extras sábado; domingo e feriado → extras dom./feriado. R$ só para Master, Diretor e Gerentes.
+const AGRUPAR_PREV = [["cliente", "Cliente"], ["empresa", "Empresa terceira"], ["propria", "Equipe própria (função)"], ["recurso", "Recurso"]];
+function RelatorioPrevisao({ modo, pis, recursos, empresas, usuarios, apontamentos }) {
+  const { usuario } = useAuth();
+  const verR$ = podeVerCustos(usuario);
+  const { dados: previsoes, carregando, erro } = useTabela("previsao_horas");
+  const { dados: custos } = useTabela("custos_hora"); // o banco só devolve para quem pode ver
+  const hoje = new Date();
+  const [de, setDe] = useState(isoLocal(new Date(hoje.getFullYear(), hoje.getMonth(), 1)));
+  const [ate, setAte] = useState(isoLocal(new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0)));
+  const [agrupar, setAgrupar] = useState("cliente");
+  const [cliente, setCliente] = useState([]);
+  const [equipe, setEquipe] = useState([]); // "__propria" | empresa id
+  const [exportando, setExportando] = useState(false);
+  const nomeEmp = (id) => empresas.find((e) => e.id === id)?.nome || "Terceira (sem empresa)";
+  const infoRec = (r) => { const u = usuarios.find((x) => x.id === r?.usuario_id); return { tipo: r?.tipo === "mao_obra_terceira" || u?.perfil === "terceiro" ? "terceira" : "propria", empresaId: r?.empresa_terceira_id || null, funcao: r?.atributos?.funcao || u?.funcao || "" }; };
+
+  const itens = useMemo(() => {
+    const out = [];
+    previsoes.filter((p) => p.inicio <= ate && p.fim >= de).forEach((p) => {
+      const r = recursos.find((x) => x.id === p.recurso_id);
+      const fx = horasDaPrevisao(p, de, ate);
+      const info = { tipo: p.tipo || "propria", empresaId: p.empresa_terceira_id || null, funcao: p.funcao || infoRec(r).funcao };
+      out.push({ lado: "prev", cliente: p.cliente || "—", ...info, nome: r ? r.nome : `${p.quantidade} × ${info.funcao || "função"}`, fx, custo: custoDasFaixas(fx, valorHora(custos, info)) });
+    });
+    apontamentos.filter((a) => a.status !== "rejeitado" && a.data >= de && a.data <= ate).forEach((a) => {
+      const r = (a.recurso_id && recursos.find((x) => x.id === a.recurso_id)) || (a.usuario_id ? recursos.find((x) => x.usuario_id === a.usuario_id) : null);
+      if (r && r.tipo !== "mao_obra_propria" && r.tipo !== "mao_obra_terceira") return; // equipamento/veículo fora
+      const u = usuarios.find((x) => x.id === a.usuario_id);
+      const info = r ? infoRec(r) : { tipo: u?.perfil === "terceiro" ? "terceira" : "propria", empresaId: null, funcao: u?.funcao || "" };
+      const fx = faixasDoLancamento(a);
+      out.push({ lado: "real", cliente: pis.find((p) => p.id === a.pi_id)?.cliente || "—", ...info, nome: r?.nome || u?.nome || "—", fx, custo: custoDasFaixas(fx, valorHora(custos, info)) });
+    });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previsoes, apontamentos, recursos, usuarios, pis, custos, de, ate]);
+
+  const chaveEquipe = (i) => (i.tipo === "propria" ? "__propria" : i.empresaId || "__sem");
+  const filtrados = itens.filter((i) => passa(cliente, i.cliente) && passa(equipe, chaveEquipe(i)) && (agrupar !== "empresa" || i.tipo === "terceira") && (agrupar !== "propria" || i.tipo === "propria"));
+  const chave = (i) => (agrupar === "cliente" ? i.cliente : agrupar === "empresa" ? nomeEmp(i.empresaId) : agrupar === "propria" ? i.funcao || "Sem função" : i.nome);
+  const somaFx = (lista) => FAIXAS_HORA.reduce((o, [k]) => ({ ...o, [k]: lista.reduce((s, i) => s + (i.fx[k] || 0), 0) }), {});
+  const tot = (fx) => FAIXAS_HORA.reduce((s, [k]) => s + fx[k], 0);
+  const ext = (fx) => fx.extrasUtil + fx.extrasSab + fx.extrasDom;
+  const somaR$ = (lista) => (lista.some((i) => i.custo !== null) ? lista.reduce((s, i) => s + (i.custo || 0), 0) : null);
+  const semCusto = filtrados.filter((i) => i.custo === null).length;
+  const grupos = [...new Set(filtrados.map(chave))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((k) => {
+    const l = filtrados.filter((i) => chave(i) === k), p = l.filter((i) => i.lado === "prev"), r = l.filter((i) => i.lado === "real");
+    return { k, prev: somaFx(p), real: somaFx(r), prevR$: somaR$(p), realR$: somaR$(r) };
+  }).filter((g) => modo === "comparativo" || tot(g.prev) > 0);
+  const geral = { prev: somaFx(filtrados.filter((i) => i.lado === "prev")), real: somaFx(filtrados.filter((i) => i.lado === "real")), prevR$: somaR$(filtrados.filter((i) => i.lado === "prev")), realR$: somaR$(filtrados.filter((i) => i.lado === "real")) };
+  const h = (v) => (v ? `${num(v)} h` : "—");
+  const pct = (p, r) => (p ? `${Math.round((r / p) * 100)}%` : "—");
+  const corDesvio = (p, r) => (!p ? "" : r > p * 1.05 ? "text-red" : r < p * 0.8 ? "text-amber" : "text-green");
+  const comR$ = verR$ && custos.length > 0;
+
+  const colunas = modo === "previsao"
+    ? [...FAIXAS_HORA.map(([k, l]) => [l, (g) => g.prev[k], "h"]), ["Total", (g) => tot(g.prev), "h"], ...(comR$ ? [["Custo previsto", (g) => g.prevR$, "r"]] : [])]
+    : [["Prev. normais", (g) => g.prev.normais, "h"], ["Real normais", (g) => g.real.normais, "h"], ["Prev. extras", (g) => ext(g.prev), "h"], ["Real extras", (g) => ext(g.real), "h"],
+       ["Prev. total", (g) => tot(g.prev), "h"], ["Real total", (g) => tot(g.real), "h"], ["Desvio", (g) => tot(g.real) - tot(g.prev), "d"], ["Real ÷ prev.", (g) => pct(tot(g.prev), tot(g.real)), "t"],
+       ...(comR$ ? [["Prev. R$", (g) => g.prevR$, "r"], ["Real R$", (g) => g.realR$, "r"], ["Desvio R$", (g) => (g.prevR$ === null && g.realR$ === null ? null : (g.realR$ || 0) - (g.prevR$ || 0)), "r"]] : [])];
+  const fmtCel = (v, t) => (t === "h" ? h(v) : t === "d" ? (v ? `${v > 0 ? "+" : ""}${num(v)} h` : "—") : t === "r" ? fmtR$(v) : v);
+
+  const exportar = async () => {
+    setExportando(true);
+    try {
+      const cab = [AGRUPAR_PREV.find(([v]) => v === agrupar)[1], ...colunas.map(([l]) => l)];
+      const corpo = [...grupos, { k: "TOTAL", ...geral }].map((g) => [g.k, ...colunas.map(([, fn, t]) => { const v = fn(g); return t === "t" ? v : v ?? 0; })]);
+      const blob = await gerarExcelTabela({ titulo: modo === "previsao" ? "PREVISÃO DE HORAS" : "PREVISTO × REALIZADO — HORAS", subtitulo: `${formatarData(de)} a ${formatarData(ate)} · por ${cab[0].toLowerCase()}`,
+        cabecalho: cab, linhas: corpo, nomeAba: modo === "previsao" ? "Previsão" : "Previsto x realizado", larguras: [30, ...colunas.map(() => 14)],
+        formatos: Object.fromEntries(colunas.map(([, , t], i) => [i + 1, t === "r" ? "R$ #,##0.00" : "#,##0.##"]).filter((_, i) => colunas[i][2] !== "t")) });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url; a.download = `${modo === "previsao" ? "previsao-horas" : "previsto-x-realizado"}_${de}_a_${ate}.xlsx`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) { window.alert(`Não foi possível exportar: ${e.message}`); }
+    setExportando(false);
+  };
+
+  const clientesOp = [...new Set(itens.map((i) => i.cliente))].sort().map((c) => [c, c]);
+  const equipesOp = [["__propria", "Contric (própria)"], ...empresas.map((e) => [e.id, e.nome])];
+  return (
+    <>
+      {erro && <div className="cartao p-3 mb-3 text-sm text-red">A previsão ainda não existe no banco. Rode o script <strong>previsao-horas.sql</strong>.</div>}
+      <div className="cartao p-4 mb-4">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <Campo rotulo="De"><input type="date" value={de} onChange={(e) => setDe(e.target.value)} className="input" /></Campo>
+          <Campo rotulo="Até"><input type="date" value={ate} onChange={(e) => setAte(e.target.value)} className="input" /></Campo>
+          <Campo rotulo="Cliente"><FiltroMulti opcoes={clientesOp} valor={cliente} onChange={setCliente} ariaLabel="Filtrar cliente" /></Campo>
+          <Campo rotulo="Equipe"><FiltroMulti todos="Todas as equipes" opcoes={equipesOp} valor={equipe} onChange={setEquipe} ariaLabel="Filtrar equipe" /></Campo>
+        </div>
+        <div className="flex justify-end mt-3"><BotaoLimpar qtd={[cliente, equipe].filter((f) => f.length).length} onClick={() => { setCliente([]); setEquipe([]); }} /></div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <span className="text-sm font-semibold">Por:</span>
+        {AGRUPAR_PREV.map(([v, l]) => <button key={v} onClick={() => setAgrupar(v)} className={`chip ${agrupar === v ? "chip-ativo" : ""}`}>{l}</button>)}
+        <a href="/recursos?aba=previsao" className="btn btn-fantasma btn-sm ml-auto">Editar previsão ›</a>
+        <button onClick={exportar} disabled={!grupos.length || exportando} className="btn btn-contorno btn-sm"><Icone nome="download" className="w-4 h-4" /> {exportando ? "Gerando..." : "Exportar Excel"}</button>
+      </div>
+      {comR$ && semCusto > 0 && <div className="texto-apoio mb-2 text-amber">⚠ {semCusto} item(ns) sem custo cadastrado para a função/empresa (ficam fora do R$). Cadastre em Recursos › Custos por hora.</div>}
+      {carregando ? <Esqueleto linhas={4} altura={48} /> : !grupos.length ? (
+        <EstadoVazio icone="relogio" titulo="Nada no período" texto={modo === "previsao" ? "Nenhuma previsão neste período. Aloque em Recursos › Previsão de horas." : "Sem previsão nem horas lançadas neste período."} />
+      ) : (
+        <section className="cartao overflow-auto">
+          <table className="w-full text-sm min-w-[760px]">
+            <thead className="sticky top-0 bg-white"><tr className="border-b border-line">
+              <th className="px-3 py-2 text-left titulo-secao">{AGRUPAR_PREV.find(([v]) => v === agrupar)[1]}</th>
+              {colunas.map(([l]) => <th key={l} className="px-3 py-2 text-right titulo-secao whitespace-nowrap">{l}</th>)}
+            </tr></thead>
+            <tbody>{grupos.map((g) => (
+              <tr key={g.k} className="border-b border-line/60 hover:bg-cyan/[0.03]">
+                <td className="px-3 py-2 font-semibold">{g.k}</td>
+                {colunas.map(([l, fn, t]) => <td key={l} className={`px-3 py-2 text-right font-mono whitespace-nowrap ${t === "d" || t === "t" ? corDesvio(tot(g.prev), tot(g.real)) : ""}`}>{fmtCel(fn(g), t)}</td>)}
+              </tr>
+            ))}</tbody>
+            <tfoot className="bg-panel"><tr>
+              <td className="px-3 py-2.5 font-head font-bold">Total</td>
+              {colunas.map(([l, fn, t]) => <td key={l} className={`px-3 py-2.5 text-right font-mono font-bold whitespace-nowrap ${t === "d" || t === "t" ? corDesvio(tot(geral.prev), tot(geral.real)) : ""}`}>{fmtCel(fn(geral), t)}</td>)}
+            </tr></tfoot>
+          </table>
+        </section>
+      )}
+      <div className="texto-apoio mt-2">Normais = dias úteis na jornada · extras em dia útil e sábado = HE 50% · domingo e feriado = HE 100%.{modo === "comparativo" ? " Desvio verde: até 5% acima do previsto; vermelho: mais de 5% acima; âmbar: abaixo de 80% do previsto." : ""}</div>
     </>
   );
 }

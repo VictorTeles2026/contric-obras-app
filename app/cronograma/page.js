@@ -6,7 +6,7 @@ import { avisarAlocacao } from "../../lib/notificacoes";
 import { useAuth, podeEditar, pode } from "../../lib/AuthContext";
 import { supabase } from "../../lib/supabase";
 import { hojeISO as todayISO, addDias, isoLocal } from "../../lib/datas";
-import { avancoPonderado, LISTA_STATUS_ETAPA as STATUS, AREAS, STATUS_PI, COR_STATUS_PI, STATUS_ETAPA, FERIADOS_EXTRAS, datasAlertaEtapa, consolidarMacros, dataPlausivel } from "../../lib/constantes";
+import { avancoPonderado, LISTA_STATUS_ETAPA as STATUS, AREAS, STATUS_PI, COR_STATUS_PI, rotuloStatusPi, corStatusPi, STATUS_ETAPA, FERIADOS_EXTRAS, datasAlertaEtapa, consolidarMacros, dataPlausivel } from "../../lib/constantes";
 import { useToast, traduzirErro } from "../../lib/Toast";
 import PainelShell from "../../components/PainelShell";
 import { AbasCronograma, SeletorPi } from "../../components/ui";
@@ -558,7 +558,7 @@ export default function CronogramaPage() {
         </div>
         {piAtual && macroEtapas.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2.5 text-xs text-muted">
-            <span className={`selo ${COR_STATUS_PI[piAtual.status] || "bg-panel text-muted"}`}>{STATUS_PI[piAtual.status] || piAtual.status}</span>
+            <span className={`selo ${corStatusPi(piAtual)}`}>{rotuloStatusPi(piAtual)}</span>
             <span className="flex items-center gap-2">
               <span className="w-24 h-1.5 rounded-full bg-line overflow-hidden inline-block"><span className="block h-full bg-cyan" style={{ width: `${progressoPi}%` }} /></span>
               <strong className="text-textmain">{progressoPi}%</strong>

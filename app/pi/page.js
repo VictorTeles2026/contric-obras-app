@@ -8,10 +8,11 @@ import { useAuth, pode } from "../../lib/AuthContext";
 import { supabase } from "../../lib/supabase";
 import { BUCKET_DOCUMENTOS, linkTemporario, gerarPdfCronograma, gerarExcelCronograma, baseNomeCronograma } from "../../lib/pdfRdo";
 import { formatarData, formatarDataHora, diasAte } from "../../lib/datas";
-import { avancoPonderado, ritmoPonderado, STATUS_PI, COR_STATUS_PI, PRAZOS, TIPOS_RECURSO, etapasEmArvore, consolidarMacros } from "../../lib/constantes";
+import { avancoPonderado, ritmoPonderado, STATUS_PI, COR_STATUS_PI, STATUS_OPERACIONAL, statusDoPi, operacionalDoPi, rotuloStatusPi, corStatusPi, PRAZOS, TIPOS_RECURSO, etapasEmArvore, consolidarMacros } from "../../lib/constantes";
 import { useToast } from "../../lib/Toast";
 import PainelShell from "../../components/PainelShell";
 import { CabecalhoPagina, EstadoVazio, Esqueleto, Aviso, Modal, Spinner } from "../../components/ui";
+import { SeletorOperacional } from "../../components/Editores";
 import Icone from "../../components/Icone";
 import { ModalQrPi } from "../../components/LeitorQR";
 import CronogramaVisao from "../../components/CronogramaVisao";
@@ -135,6 +136,7 @@ function ListaPis() {
   // filtros de status cumulativos: cada botão liga/desliga. "Todos" = tudo menos Concluído e Cancelado
   const PADRAO_TODOS = Object.keys(STATUS_PI).filter((k) => k !== "concluido" && k !== "cancelado");
   const [statusSel, setStatusSel] = useState(PADRAO_TODOS);
+  const [opSel, setOpSel] = useState([]); // status operacional (vazio = todos)
   const ehTodos = statusSel.length === PADRAO_TODOS.length && PADRAO_TODOS.every((k) => statusSel.includes(k));
   const alternarStatus = (k) => setStatusSel((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
   const [porCliente, setPorCliente] = useState(true); // padrão: separado por cliente (nº do PI crescente dentro de cada um)
@@ -143,7 +145,7 @@ function ListaPis() {
   const visiveis = new Set(pis.map((p) => p.id));
   const obrasDe = (id) => pis.filter((x) => x.pi_pai_id === id);
   const bate = (p) => [p.codigo, p.cliente, p.projeto].some((c) => (c || "").toLowerCase().includes(termo));
-  const lista = pis.filter((p) => !(p.pi_pai_id && visiveis.has(p.pi_pai_id)) && statusSel.includes(p.status || "ativo")
+  const lista = pis.filter((p) => !(p.pi_pai_id && visiveis.has(p.pi_pai_id)) && statusSel.includes(statusDoPi(p)) && (!opSel.length || (statusDoPi(p) === "ativo" && opSel.includes(operacionalDoPi(p))))
     && (!termo || bate(p) || obrasDe(p.id).some(bate))).sort(compararPis);
   // grupos por cliente (sem diferenciar maiúsculas), em ordem alfabética; dentro de cada um, nº do PI crescente
   const grupos = useMemo(() => {
@@ -156,7 +158,7 @@ function ListaPis() {
     });
     return [...m.values()].sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR", { sensitivity: "base" }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [porCliente, pis, statusSel.join(","), termo]);
+  }, [porCliente, pis, statusSel.join(","), opSel.join(","), termo]);
   // PI Pai: progresso e atrasos somam as obras
   const idsDe = (piId) => { const o = obrasDe(piId).map((x) => x.id); return o.length ? o : [piId]; };
   const progresso = (piId) => {
@@ -180,6 +182,11 @@ function ListaPis() {
             <button key={v} onClick={() => alternarStatus(v)} aria-pressed={statusSel.includes(v)} className={`chip ${statusSel.includes(v) ? "chip-ativo" : ""}`}>
               {statusSel.includes(v) ? "✓ " : ""}{l}
             </button>
+          ))}
+          <span className="w-px bg-line mx-1" aria-hidden="true" />
+          {Object.entries(STATUS_OPERACIONAL).map(([v, l]) => (
+            <button key={v} onClick={() => setOpSel((p) => (p.includes(v) ? p.filter((x) => x !== v) : [...p, v]))} aria-pressed={opSel.includes(v)} title="Status operacional"
+              className={`chip ${opSel.includes(v) ? "chip-ativo" : ""}`}>{opSel.includes(v) ? "✓ " : ""}{l}</button>
           ))}
           <button onClick={() => setPorCliente((v) => !v)} aria-pressed={porCliente} className={`chip md:ml-2 ${porCliente ? "chip-ativo" : ""}`} title="Separar os PIs por cliente">
             <Icone nome="usuarios" className="w-3.5 h-3.5" /> Por cliente
@@ -210,7 +217,10 @@ function ListaPis() {
                   {p.projeto && <div className="text-sm text-muted leading-snug">{p.projeto}</div>}
                   {obrasDe(p.id).length > 0 && <div className="selo bg-navy/10 text-navy mt-1">Contrato · {obrasDe(p.id).length} obras</div>}
                 </div>
-                <span className={`selo shrink-0 ${COR_STATUS_PI[p.status] || "bg-panel text-muted"}`}>{STATUS_PI[p.status] || p.status}</span>
+                <div className="flex flex-col items-end gap-1 shrink-0">
+                  <span className={`selo ${COR_STATUS_PI[statusDoPi(p)] || "bg-panel text-muted"}`}>{STATUS_PI[statusDoPi(p)] || p.status}</span>
+                  <SeletorOperacional pi={p} />
+                </div>
               </div>
               <div className="flex items-center gap-2 mt-auto">
                 {prog !== null && <>
@@ -274,7 +284,7 @@ function DetalhePi({ id, abaInicial, obraInicial }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="titulo-pagina text-cyan">PI {pi.codigo}</span>
-            <span className={`selo ${COR_STATUS_PI[pi.status] || "bg-panel text-muted"}`}>{STATUS_PI[pi.status] || pi.status}</span>
+            <span className={`selo ${corStatusPi(pi)}`}>{rotuloStatusPi(pi)}</span>
           </div>
           <div className="titulo-destaque mt-1">{pi.cliente}</div>
           {pi.projeto && <div className="text-muted">{pi.projeto}</div>}

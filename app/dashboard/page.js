@@ -8,7 +8,7 @@ import "react-resizable/css/styles.css";
 import { useTabela } from "../../lib/dados";
 import { useAuth, pode } from "../../lib/AuthContext";
 import { diasAte, formatarData, saudacao } from "../../lib/datas";
-import { avancoPonderado, previstoPonderado, STATUS_PI, COR_STATUS_PI, PRAZOS, consolidarMacros } from "../../lib/constantes";
+import { avancoPonderado, previstoPonderado, STATUS_PI, COR_STATUS_PI, STATUS_OPERACIONAL, statusDoPi, operacionalDoPi, rotuloStatusPi, corStatusPi, PRAZOS, consolidarMacros } from "../../lib/constantes";
 import { horasDoLancamento } from "../../lib/horas";
 import PainelShell from "../../components/PainelShell";
 import { CabecalhoPagina, Esqueleto, EstadoVazio, BotaoLimpar } from "../../components/ui";
@@ -103,7 +103,7 @@ export default function DashboardPage() {
   const podeMover = breakpoint !== "sm";
 
   // ---- dados ----
-  const pisAtivos = pis.filter((p) => p.status === "ativo");
+  const pisAtivos = pis.filter((p) => statusDoPi(p) === "ativo");
   const etapasAtrasadas = etapas.filter((e) => e.status !== "concluida" && diasAte(e.data_prevista_fim) !== null && diasAte(e.data_prevista_fim) < 0
     && pisAtivos.some((p) => p.id === e.pi_id));
   const pendencias = rdosPendentes.length + horasPendentes.length;
@@ -130,7 +130,7 @@ export default function DashboardPage() {
 
   const termo = busca.trim().toLowerCase();
   const pisFiltrados = pis.filter((p) =>
-    (!filtroStatus || p.status === filtroStatus) &&
+    (!filtroStatus || (STATUS_OPERACIONAL[filtroStatus] ? statusDoPi(p) === "ativo" && operacionalDoPi(p) === filtroStatus : statusDoPi(p) === filtroStatus)) &&
     (!termo || [p.codigo, p.cliente, p.projeto].some((c) => (c || "").toLowerCase().includes(termo))));
 
   const quadros = {
@@ -154,7 +154,7 @@ export default function DashboardPage() {
           <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nº, cliente ou projeto" className="input pl-9" />
         </div>
         <div className="flex flex-wrap gap-1.5 mb-3">
-          {[["", "Todos"], ...Object.entries(STATUS_PI)].map(([v, l]) => (
+          {[["", "Todos"], ...Object.entries(STATUS_PI), ...Object.entries(STATUS_OPERACIONAL)].map(([v, l]) => (
             <button key={v} onClick={() => setFiltroStatus(v)} className={`chip ${filtroStatus === v ? "chip-ativo" : ""}`}>{l}</button>
           ))}
           <BotaoLimpar qtd={(busca ? 1 : 0) + (filtroStatus !== "ativo" ? 1 : 0)} onClick={() => { setBusca(""); setFiltroStatus("ativo"); }} />
@@ -175,7 +175,7 @@ export default function DashboardPage() {
                     <div className="font-semibold text-sm truncate"><span className="font-mono text-cyan">{pi.codigo}</span> · {pi.cliente || "—"}</div>
                     {pi.projeto && <div className="text-xs text-muted truncate">{pi.projeto}</div>}
                   </div>
-                  <span className={`selo shrink-0 ${COR_STATUS_PI[pi.status] || "bg-panel text-muted"}`}>{STATUS_PI[pi.status] || pi.status}</span>
+                  <span className={`selo shrink-0 ${corStatusPi(pi)}`}>{rotuloStatusPi(pi)}</span>
                 </div>
                 {prog !== null && (
                   <div className="flex items-center gap-2 mt-2">
@@ -299,7 +299,7 @@ const TEMAS_JV = {
     "--jv-t3": "#2a5a78", "--jv-t4": "#0b7ea6", "--jv-t5": "#4b7a96", "--jv-t6": "#6d8ea3", "--jv-ac": "#0b84a5", "--jv-ac2": "#3fb0d0", "--jv-bd": "#b9d6e6",
     "--jv-trk": "#d7e7f0", "--jv-hv": "#dff0f8", "--jv-pop": "#ffffff", "--jv-off": "#b6c8d4", "--jv-card": "rgba(255,255,255,.85)", "--jv-cardh": "rgba(223,240,248,.95)", "--jv-scan": "rgba(11,132,165,.03)" },
 };
-const ehAbertoPi = (p) => !["concluido", "cancelado"].includes(p.status || "ativo");
+const ehAbertoPi = (p) => statusDoPi(p) === "ativo";
 
 function useRelogio() {
   const [agora, setAgora] = useState(() => new Date());
@@ -656,7 +656,7 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
                       <input type="checkbox" checked={marcado(p.id)} onChange={() => alternar(p.id)} className="accent-[color:var(--jv-ac)]" />
                       <span className="text-[color:var(--jv-ac)]">{p.codigo}</span>
                       <span className="truncate text-[color:var(--jv-t3)]">{p.cliente}</span>
-                      <span className="ml-auto text-[9px] text-[color:var(--jv-t5)]">{(STATUS_PI[p.status] || p.status || "").toUpperCase()}</span>
+                      <span className="ml-auto text-[9px] text-[color:var(--jv-t5)]">{rotuloStatusPi(p).toUpperCase()}</span>
                     </label>
                   ))}
                 </div>

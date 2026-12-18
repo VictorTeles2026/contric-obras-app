@@ -11,7 +11,10 @@ import AlterarSenha from "../../components/AlterarSenha";
 import { Spinner } from "../../components/ui";
 import Icone from "../../components/Icone";
 
-const STATUS_PI = { nao_iniciado: "Não iniciada", ativo: "Em andamento", pausado: "Pausada", concluido: "Concluída", cancelado: "Cancelada" };
+const STATUS_PI_TXT = { nao_iniciado: "Não iniciada", ativo: "Em andamento", executando: "Em andamento", pausado: "Pausada", concluido: "Concluída", cancelado: "Cancelada" };
+// status do cliente: ativo mostra o operacional (não iniciada / em andamento / pausada)
+const STATUS_PI = STATUS_PI_TXT;
+const chaveStatus = (p) => (!p?.status || ["ativo", "nao_iniciado", "pausado"].includes(p.status) ? (p?.status_operacional || (p?.status === "ativo" || !p?.status ? "executando" : p.status)) : p.status);
 
 // Portal "Acesso Clientes Contric": só mostra o que foi liberado (dados vêm do servidor).
 export default function PortalCliente() {
@@ -96,7 +99,7 @@ export default function PortalCliente() {
                       className={`shrink-0 lg:shrink text-left rounded-xl border px-4 py-3 transition-colors w-[230px] lg:w-full ${o.pi.pi_pai_id ? "lg:ml-4 lg:w-[calc(100%-1rem)]" : ""} ${sel ? "bg-zinc-900 text-white border-zinc-900 shadow-md" : "bg-white border-zinc-200 hover:border-zinc-400"}`}>
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono font-bold text-sm">{o.pi.pi_pai_id ? "↳ " : ""}{o.pi.codigo}{o.filhos?.length ? <span className={`ml-1.5 text-[10px] font-sans font-semibold ${sel ? "text-zinc-300" : "text-zinc-500"}`}>CONTRATO</span> : null}</span>
-                        <span className={`text-[10px] font-semibold uppercase tracking-wide ${sel ? "text-zinc-400" : "text-zinc-400"}`}>{STATUS_PI[o.pi.status] || ""}</span>
+                        <span className={`text-[10px] font-semibold uppercase tracking-wide ${sel ? "text-zinc-400" : "text-zinc-400"}`}>{STATUS_PI[chaveStatus(o.pi)] || ""}</span>
                       </div>
                       <div className={`text-xs leading-snug mt-0.5 line-clamp-2 ${sel ? "text-zinc-300" : "text-zinc-500"}`}>{o.pi.projeto || o.pi.cliente}</div>
                     </button>
@@ -313,7 +316,7 @@ function CabecalhoObra({ obra }) {
           <h1 className="font-head text-xl md:text-2xl font-bold leading-tight mt-0.5">{pi.projeto || pi.cliente}</h1>
           <div className="text-sm text-zinc-500 mt-1">{pi.cliente}</div>
         </div>
-        <span className="rounded-full bg-zinc-900 text-white text-xs font-semibold px-3 py-1">{STATUS_PI[pi.status] || pi.status}</span>
+        <span className="rounded-full bg-zinc-900 text-white text-xs font-semibold px-3 py-1">{STATUS_PI[chaveStatus(pi)] || pi.status}</span>
       </div>
       {comCrono && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-4">

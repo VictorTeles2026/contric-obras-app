@@ -5,7 +5,7 @@ import { useAuth, pode } from "../lib/AuthContext";
 import { chamarApi, useTabela, gravarTolerante, registrarLog, useModelosCronograma, aplicarModeloNoPi } from "../lib/dados";
 import { supabase } from "../lib/supabase";
 import { useToast } from "../lib/Toast";
-import { LISTA_STATUS_ETAPA, CATEGORIAS_OCORRENCIA, STATUS_PI, duracaoModelo, etapasDoModelo } from "../lib/constantes";
+import { LISTA_STATUS_ETAPA, CATEGORIAS_OCORRENCIA, STATUS_PI, STATUS_OPERACIONAL, COR_STATUS_OPERACIONAL, statusDoPi, operacionalDoPi, duracaoModelo, etapasDoModelo } from "../lib/constantes";
 import { horasEntreHorarios, hojeISO, isoLocal, addDias, diaLancavel } from "../lib/datas";
 import { nomeBaseAnexo } from "../lib/pdfRdo";
 import { salvarEdicaoRdo, salvarEdicaoHoras, salvarEdicaoSolicitacao, salvarEdicaoOcorrencia } from "../lib/edicoes";
@@ -482,7 +482,7 @@ export function JanelaPi({ modo, pi, onFechar, onSalvo }) {
       const falhas = [];
       for (const o of obras) {
         const dadosObra = o.vinculado ? { codigo: o.codigo.trim(), pi_pai_id: piId, projeto: o.projeto.trim().toLocaleUpperCase("pt-BR") || null, prazo: o.prazo || null, valor_contrato: o.valor === "" ? null : Number(o.valor) } : { codigo: o.codigo.trim(), pi_pai_id: piId, cliente: dadosPi.cliente, projeto: o.projeto.trim().toLocaleUpperCase("pt-BR") || null,
-          prazo: o.prazo || dadosPi.prazo, status: o.status || "ativo", valor_contrato: o.valor === "" ? null : Number(o.valor),
+          prazo: o.prazo || dadosPi.prazo, status: statusDoPi(o), ...(o.id ? {} : { status_operacional: "nao_iniciado" }), valor_contrato: o.valor === "" ? null : Number(o.valor),
           responsavel_cliente_nome: dadosPi.responsavel_cliente_nome, responsavel_cliente_email: dadosPi.responsavel_cliente_email, responsavel_cliente_telefone: dadosPi.responsavel_cliente_telefone };
         let obraId = o.id;
         if (obraId) {
@@ -556,7 +556,8 @@ function PiModal({ modo, piInicial, categorias, valoresIniciais, onSalvar, onCan
   const [cliente, setCliente] = useState(piInicial?.cliente || "");
   const [projeto, setProjeto] = useState(piInicial?.projeto || "");
   const [prazo, setPrazo] = useState(piInicial?.prazo || addDias(todayISO(), 45));
-  const [status, setStatus] = useState(piInicial?.status || "ativo");
+  const [status, setStatus] = useState(statusDoPi(piInicial));
+  const [operacional, setOperacional] = useState(piInicial ? operacionalDoPi(piInicial) || "nao_iniciado" : "nao_iniciado");
   const [respNome, setRespNome] = useState(piInicial?.responsavel_cliente_nome || "");
   const [respEmail, setRespEmail] = useState(piInicial?.responsavel_cliente_email || "");
   const [respTelefone, setRespTelefone] = useState(piInicial?.responsavel_cliente_telefone || "");
@@ -584,7 +585,7 @@ function PiModal({ modo, piInicial, categorias, valoresIniciais, onSalvar, onCan
     if (!podeSalvar) return;
     setSalvando(true); setErroModal("");
     // cliente e projeto sempre gravados em MAIÚSCULAS
-    const erro = await onSalvar({ codigo: codigo.trim(), cliente: cliente.trim().toLocaleUpperCase("pt-BR") || null, projeto: projeto.trim().toLocaleUpperCase("pt-BR") || null, prazo: prazo || null, status,
+    const erro = await onSalvar({ codigo: codigo.trim(), cliente: cliente.trim().toLocaleUpperCase("pt-BR") || null, projeto: projeto.trim().toLocaleUpperCase("pt-BR") || null, prazo: prazo || null, status, status_operacional: status === "ativo" ? operacional : null,
       responsavel_cliente_nome: respNome.trim() || null, responsavel_cliente_email: respEmail.trim() || null, responsavel_cliente_telefone: respTelefone.trim() || null,
       pi_pai_id: temFilhos || ehContrato ? null : piPaiId || null,
       valor_contrato: ehContrato ? null : valorContrato === "" ? null : Number(valorContrato) }, ehContrato ? {} : valores,
@@ -632,7 +633,13 @@ function PiModal({ modo, piInicial, categorias, valoresIniciais, onSalvar, onCan
             {Object.entries(STATUS_PI).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </Campo>
-        <Campo rotulo="Cliente" className="col-span-2 md:col-span-2"><input value={cliente} onChange={(e) => setCliente(e.target.value.toLocaleUpperCase("pt-BR"))} className="input uppercase" /></Campo>
+        <Campo rotulo="Status operacional" className="col-span-1 md:col-span-1">
+          <select value={status === "ativo" ? operacional : ""} disabled={status !== "ativo"} onChange={(e) => setOperacional(e.target.value)} className="input" title={status !== "ativo" ? "Só para PIs ativos" : undefined}>
+            {status !== "ativo" && <option value="">—</option>}
+            {Object.entries(STATUS_OPERACIONAL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </Campo>
+        <Campo rotulo="Cliente" className="col-span-2 md:col-span-1"><input value={cliente} onChange={(e) => setCliente(e.target.value.toLocaleUpperCase("pt-BR"))} className="input uppercase" /></Campo>
         <Campo rotulo="Prazo" className="col-span-2 md:col-span-2"><input type="date" value={prazo || ""} onChange={(e) => setPrazo(e.target.value)} className="input" /></Campo>
         <Campo rotulo="Projeto" className="col-span-2 md:col-span-6"><input value={projeto} onChange={(e) => setProjeto(e.target.value.toLocaleUpperCase("pt-BR"))} className="input uppercase" /></Campo>
         {/* PI já criado: pode virar obra de um contrato (PI Pai) existente, ou sair dele */}
@@ -914,5 +921,29 @@ export function GerenciarModelos({ onFechar, etapasPi = null, piCodigo = "" }) {
         </div>
       </div>
     </Modal>
+  );
+}
+// Status operacional direto na lista (janela PIs / Cadastro de PIs). Só para PIs ativos; quem não edita PI só vê o selo.
+export function SeletorOperacional({ pi, onMudou, className = "" }) {
+  const { usuario } = useAuth();
+  const { avisar } = useToast();
+  const [salvando, setSalvando] = useState(false);
+  const op = operacionalDoPi(pi);
+  if (statusDoPi(pi) !== "ativo" || !op) return null;
+  if (!pode(usuario, "pi.editar")) return <span className={`selo ${COR_STATUS_OPERACIONAL[op]} ${className}`}>{STATUS_OPERACIONAL[op]}</span>;
+  const mudar = async (v) => {
+    setSalvando(true);
+    const { error } = await supabase.from("pis").update({ status_operacional: v, status: "ativo" }).eq("id", pi.id);
+    setSalvando(false);
+    if (error) { avisar(/status_operacional/.test(error.message) ? "Rode o script previsao-horas.sql no Supabase." : `Não deu para salvar: ${error.message}`, "erro"); return; }
+    registrarLog(usuario, "Status operacional do PI", `${pi.codigo}: ${STATUS_OPERACIONAL[op]} → ${STATUS_OPERACIONAL[v]}`);
+    avisar(`${pi.codigo}: ${STATUS_OPERACIONAL[v]}.`);
+    onMudou?.();
+  };
+  return (
+    <select value={op} disabled={salvando} onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} onChange={(e) => mudar(e.target.value)} aria-label={`Status operacional do ${pi.codigo}`}
+      className={`selo border-0 cursor-pointer pr-1 ${COR_STATUS_OPERACIONAL[op]} ${className}`}>
+      {Object.entries(STATUS_OPERACIONAL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+    </select>
   );
 }

@@ -6,12 +6,12 @@ import { useTabela, compararPis, gravarTolerante, registrarLog } from "../../lib
 import { useAuth, pode } from "../../lib/AuthContext";
 import { supabase } from "../../lib/supabase";
 import { useToast } from "../../lib/Toast";
-import { STATUS_PI, COR_STATUS_PI } from "../../lib/constantes";
+import { STATUS_PI, COR_STATUS_PI, STATUS_OPERACIONAL, statusDoPi, operacionalDoPi } from "../../lib/constantes";
 import { formatarData } from "../../lib/datas";
 import PainelShell from "../../components/PainelShell";
 import { CabecalhoPagina, EstadoVazio, Esqueleto, BotaoLimpar, Modal, Campo, Aviso } from "../../components/ui";
 import Icone from "../../components/Icone";
-import { JanelaPi, ModalAplicarModelo } from "../../components/Editores";
+import { JanelaPi, ModalAplicarModelo, SeletorOperacional } from "../../components/Editores";
 
 // Cadastro de PIs: incluir e editar os PIs (dados, responsável no cliente e orçamento).
 // A mesma janela continua disponível em Configurar Cronograma.
@@ -20,14 +20,16 @@ export default function CadastroPisPage() {
   const { dados: pis, carregando, recarregar } = useTabela("pis", { order: { coluna: "codigo" } });
   const [busca, setBusca] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("ativo");
+  const [filtroOp, setFiltroOp] = useState(""); // status operacional
   const [janela, setJanela] = useState(null); // { modo: "create" | "edit", pi }
   const podeCriar = pode(usuario, "pi.criar");
   const podeEditarPi = pode(usuario, "pi.editar");
 
   const termo = busca.trim().toLowerCase();
-  const lista = pis.filter((p) => (!filtroStatus || p.status === filtroStatus) &&
+  const lista = pis.filter((p) => (!filtroStatus || statusDoPi(p) === filtroStatus) && (!filtroOp || (statusDoPi(p) === "ativo" && operacionalDoPi(p) === filtroOp)) &&
     (!termo || [p.codigo, p.cliente, p.projeto, p.responsavel_cliente_nome].some((c) => (c || "").toLowerCase().includes(termo)))).sort(compararPis);
-  const qtd = (s) => pis.filter((p) => !s || p.status === s).length;
+  const qtd = (s) => pis.filter((p) => !s || statusDoPi(p) === s).length;
+  const qtdOp = (o) => pis.filter((p) => (!filtroStatus || statusDoPi(p) === filtroStatus) && statusDoPi(p) === "ativo" && operacionalDoPi(p) === o).length;
   // contrato: cada PI Pai seguido das suas obras (filhos), recuadas
   const filhosDe = (id) => pis.filter((p) => p.pi_pai_id === id);
   const naLista = new Set(lista.map((p) => p.id));
@@ -51,8 +53,12 @@ export default function CadastroPisPage() {
             {[["", "Todos"], ...Object.entries(STATUS_PI)].map(([v, l]) => (
               <button key={v} onClick={() => setFiltroStatus(v)} className={`chip ${filtroStatus === v ? "chip-ativo" : ""}`}>{l} ({qtd(v)})</button>
             ))}
+            <span className="w-px bg-line mx-1" aria-hidden="true" />
+            {Object.entries(STATUS_OPERACIONAL).map(([v, l]) => (
+              <button key={v} onClick={() => setFiltroOp(filtroOp === v ? "" : v)} aria-pressed={filtroOp === v} title="Status operacional" className={`chip ${filtroOp === v ? "chip-ativo" : ""}`}>{l} ({qtdOp(v)})</button>
+            ))}
           </div>
-          <BotaoLimpar qtd={(busca ? 1 : 0) + (filtroStatus !== "ativo" ? 1 : 0)} onClick={() => { setBusca(""); setFiltroStatus("ativo"); }} className="self-center" />
+          <BotaoLimpar qtd={(busca ? 1 : 0) + (filtroStatus !== "ativo" ? 1 : 0) + (filtroOp ? 1 : 0)} onClick={() => { setBusca(""); setFiltroStatus("ativo"); setFiltroOp(""); }} className="self-center" />
         </div>
 
         {carregando && <Esqueleto linhas={5} altura={48} />}
@@ -84,7 +90,7 @@ export default function CadastroPisPage() {
                     <td className="px-4 py-2.5">{p.responsavel_cliente_nome || <span className="text-muteddim">—</span>}
                       {p.responsavel_cliente_email && <div className="texto-apoio">{p.responsavel_cliente_email}</div>}</td>
                     <td className="px-4 py-2.5 tabular-nums whitespace-nowrap">{p.prazo ? formatarData(p.prazo) : "—"}</td>
-                    <td className="px-4 py-2.5"><span className={`selo ${COR_STATUS_PI[p.status] || "bg-panel text-muted"}`}>{STATUS_PI[p.status] || p.status}</span></td>
+                    <td className="px-4 py-2.5"><div className="flex flex-wrap items-center gap-1"><span className={`selo ${COR_STATUS_PI[statusDoPi(p)] || "bg-panel text-muted"}`}>{STATUS_PI[statusDoPi(p)] || p.status}</span><SeletorOperacional pi={p} onMudou={recarregar} /></div></td>
                     <td className="px-4 py-2.5">
                       <div className="flex justify-end gap-1">
                         {podeCriar && !p.pi_pai_id && (
