@@ -80,7 +80,8 @@ export const GET = rotaSegura(async (req) => {
     if (a.ver_linha_tempo) {
       // mesmos campos usados no PDF/Excel do cronograma da Contric (responsável e ordem de criação inclusos); só a rota base
       const campos = "id,nome,parent_etapa_id,ordem,created_at,status,percentual,data_prevista_inicio,data_prevista_fim,responsavel_texto";
-      let { data: etapas, error: eRota } = await admin.from("etapas").select(campos).eq("pi_id", pi.id).eq("rota_inativa", false);
+      let { data: etapas, error: eRota } = await admin.from("etapas").select(`${campos},hora_inicio,hora_fim`).eq("pi_id", pi.id).eq("rota_inativa", false);
+      if (eRota) ({ data: etapas, error: eRota } = await admin.from("etapas").select(campos).eq("pi_id", pi.id).eq("rota_inativa", false)); // banco ainda sem cronograma-detalhamento.sql
       if (eRota) ({ data: etapas } = await admin.from("etapas").select(campos).eq("pi_id", pi.id)); // banco ainda sem cronograma-rotas.sql
       obra.etapas = etapas || [];
     }

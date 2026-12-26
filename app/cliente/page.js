@@ -6,7 +6,7 @@ import { useAuth } from "../../lib/AuthContext";
 import { supabase } from "../../lib/supabase";
 import { rotaInicialPara } from "../../lib/nav";
 import { tsLocal, formatarData, formatarDataHora, diasAte } from "../../lib/datas";
-import { avancoPonderado, STATUS_ETAPA, etapasEmArvore, consolidarMacros } from "../../lib/constantes";
+import { avancoPonderado, STATUS_ETAPA, etapasEmArvore, consolidarMacros, textoHorario } from "../../lib/constantes";
 import AlterarSenha from "../../components/AlterarSenha";
 import { Spinner } from "../../components/ui";
 import Icone from "../../components/Icone";
@@ -349,11 +349,14 @@ function LinhaTempoCliente({ etapas, pi }) {
   const tempos = itens.flatMap((e) => [tsLocal(e.data_prevista_inicio), tsLocal(e.data_prevista_fim)]).filter(Boolean);
   const vazio = !itens.length || !tempos.length;
   const DIA = 86400000;
-  const min = vazio ? 0 : Math.min(...tempos) - 3 * DIA, max = vazio ? 1 : Math.max(...tempos) + 4 * DIA;
+  // cronograma curto com horários (hora a hora): dias mais largos, para as horas ficarem visíveis
+  const horaMs = (h) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(h || "")); return m ? (Number(m[1]) * 60 + Number(m[2])) * 60000 : null; };
+  const horaAHora = !vazio && itens.some((e) => e.hora_inicio || e.hora_fim) && Math.max(...tempos) - Math.min(...tempos) <= 21 * DIA;
+  const min = vazio ? 0 : Math.min(...tempos) - (horaAHora ? 0 : 3) * DIA, max = vazio ? 1 : Math.max(...tempos) + (horaAHora ? 1 : 4) * DIA;
   const dias = Math.max(1, (max - min) / DIA);
   // ocupa a largura toda; só rola na horizontal se cada dia ficar com menos de 4px (ou 10px no celular)
   const disponivel = Math.max(0, larguraCaixa - LW - 2);
-  const largura = Math.max(disponivel, dias * (largo ? 4 : 10), 320);
+  const largura = Math.max(disponivel, dias * (horaAHora ? 240 : largo ? 4 : 10), 320);
   const x = (t) => ((t - min) / (max - min)) * largura;
   // régua: meses (faixa de cima) e marcas a cada 1/2/4 semanas conforme o espaço
   const meses = [];
@@ -364,7 +367,8 @@ function LinhaTempoCliente({ etapas, pi }) {
   const pxSemana = (largura / dias) * 7;
   const passoSem = pxSemana >= 60 ? 1 : pxSemana >= 30 ? 2 : 4;
   const marcas = [];
-  if (!vazio) { const s = new Date(min); s.setDate(s.getDate() + ((8 - s.getDay()) % 7)); for (let t = s.getTime(); t <= max; t += passoSem * 7 * DIA) marcas.push(t); }
+  if (horaAHora) { for (let t = min; t < max; t += DIA) marcas.push(t); }
+  else if (!vazio) { const s = new Date(min); s.setDate(s.getDate() + ((8 - s.getDay()) % 7)); for (let t = s.getTime(); t <= max; t += passoSem * 7 * DIA) marcas.push(t); }
   const hoje = Date.now();
   const macros = itens.filter((e) => !e.nivel);
   const progresso = avancoPonderado(etapas || []) ?? 0;
@@ -412,11 +416,12 @@ function LinhaTempoCliente({ etapas, pi }) {
                 const atrasada = e.status !== "concluida" && (diasAte(e.data_prevista_fim) ?? 0) < 0;
                 const p = pctEtapa(e);
                 const macro = !e.nivel;
+                const t1 = ini && ini + (horaMs(e.hora_inicio) ?? 0), t2 = fim && fim + (horaMs(e.hora_fim) ?? DIA); // sem hora: dia inteiro
                 return (
                   <div key={e.id} className={`flex items-stretch border-b border-zinc-100 ${macro ? "bg-zinc-50/70" : ""}`}>
                     <div className={`shrink-0 sticky left-0 z-10 border-r border-zinc-200 grid items-center gap-2 py-2 ${macro ? "bg-zinc-50 px-3" : "bg-white pl-6 pr-3"}`} style={{ width: LW, gridTemplateColumns: colunas }}>
                       <span className={`min-w-0 leading-snug break-words ${macro ? "text-sm font-semibold text-zinc-900" : "text-[13px] text-zinc-600"}`} title={e.nome}>
-                        {e.nome}
+                        {e.nome}{textoHorario(e) && <span className="text-xs font-normal text-zinc-500 whitespace-nowrap">{textoHorario(e)}</span>}
                         {atrasada && <span className="ml-1.5 align-middle rounded bg-red-50 text-red-600 text-[10px] font-semibold px-1 py-px">atrasada</span>}
                       </span>
                       {largo && <>
@@ -430,8 +435,8 @@ function LinhaTempoCliente({ etapas, pi }) {
                       {hoje >= min && hoje <= max && <div className="absolute top-0 bottom-0 w-0.5 bg-red-500/60 z-[1]" style={{ left: x(hoje) }} />}
                       {ini && fim && (
                         <div className={`absolute top-1/2 -translate-y-1/2 rounded-full overflow-hidden ${macro ? "h-3.5" : "h-2.5"}`}
-                          style={{ left: x(ini), width: Math.max(6, x(fim + DIA) - x(ini)), background: `${atrasada ? "#D64545" : cor}40` }}
-                          title={`${e.nome} · ${formatarData(e.data_prevista_inicio)} → ${formatarData(e.data_prevista_fim)} · ${p}% · ${STATUS_ETAPA[e.status]?.rotulo || ""}`}>
+                          style={{ left: x(t1), width: Math.max(6, x(t2) - x(t1)), background: `${atrasada ? "#D64545" : cor}40` }}
+                          title={`${e.nome} · ${formatarData(e.data_prevista_inicio)} → ${formatarData(e.data_prevista_fim)}${textoHorario(e)} · ${p}% · ${STATUS_ETAPA[e.status]?.rotulo || ""}`}>
                           <div className="h-full rounded-full" style={{ width: `${p}%`, background: atrasada ? "#D64545" : cor }} />
                         </div>
                       )}

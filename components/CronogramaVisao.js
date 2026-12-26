@@ -757,7 +757,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                     )}
 
                     {nivel !== "pi" && itensVisiveis.map((e) => {
-                      // com horário (detalhamento): a barra começa e termina na hora exata; sem horário, o dia inteiro
+                      // com horário: a barra começa e termina na hora exata; sem horário, o dia inteiro
                       const inicio = (tsLocal(e.data_prevista_inicio) ?? escala.min) + horaMs(e.hora_inicio, 0);
                       const fim = (tsLocal(e.data_prevista_fim) ?? tsLocal(e.data_prevista_inicio) ?? escala.min) + horaMs(e.hora_fim, 86400000); // sem hora: até o FIM do último dia
                       const left = ((inicio - escala.min) / span) * largura;
@@ -790,7 +790,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                             style={{ width: LW, gridTemplateColumns: COLUNAS }}>
                             {/* nome completo: quebra em mais linhas e a linha da etapa cresce (antes cortava com "...") */}
                             <span className={`min-w-0 break-words leading-snug ${e.nivel ? "text-xs text-muted" : "text-sm font-medium"}`} title={e.nome}>
-                              {e.nivel === 2 ? "·· " : e.nivel ? "· " : ""}{e.nome}{e.nivel === 2 && (e.hora_inicio || e.hora_fim) ? ` (${String(e.hora_inicio || "?").slice(0, 5)}–${String(e.hora_fim || "?").slice(0, 5)})` : ""}
+                              {e.nivel === 2 ? "·· " : e.nivel ? "· " : ""}{e.nome}{e.hora_inicio || e.hora_fim ? ` (${String(e.hora_inicio || "?").slice(0, 5)}–${String(e.hora_fim || "?").slice(0, 5)})` : ""}
                               {datasAlertaEtapa(e).length > 0 && (
                                 <span className="inline-flex items-center justify-center w-4 h-4 ml-1 -mt-0.5 align-middle rounded-full text-white" style={{ background: COR_SINO }} title="Etapa com alertas de prazo">
                                   <Icone nome="sino" className="w-2.5 h-2.5" />
@@ -1123,7 +1123,7 @@ function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
   const min = inicioEsc.getTime(), dias = Math.ceil((max0 - min) / DIA_G) + 21;
   const largura = dias * pxDia;
   const x = (iso, fimDoDia = false, hora = null) => { const t = tsLocal(iso); return t === null ? null : ((t - min) / DIA_G + (hora !== null ? hora / DIA_G : fimDoDia ? 1 : 0)) * pxDia; };
-  // horário do detalhamento (vale em qualquer escala; na de Dias fica visível)
+  // horário da etapa (vale em qualquer escala; na de Dias fica visível)
   const hIni = (l) => (l.e?.hora_inicio ? horaMs(l.e.hora_inicio, null) : null), hFim = (l) => (l.e?.hora_fim ? horaMs(l.e.hora_fim, null) : null);
   // régua: meses em cima; dias / semanas embaixo
   const meses = [], baixo = [];
@@ -1206,7 +1206,7 @@ function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
                       {l.resumo ? <button onClick={() => alternar(l.id)} className="w-3.5 text-cyan shrink-0" aria-label={fechados[l.id] ? "Expandir" : "Recolher"}>{fechados[l.id] ? "▸" : "▾"}</button> : <span className="w-3.5 shrink-0" />}
                       <span className="truncate">{l.nome}</span>
                       {l.tipo === "pi" && rotaAlt(l.pi.id) && <span className="shrink-0 text-[10px] font-bold rounded px-1.5 bg-[#E8590C] text-white">ALTERNATIVA · {rotaAlt(l.pi.id)}</span>}
-                      {l.e?.hora_inicio && <span className="text-[10px] text-muteddim shrink-0">{String(l.e.hora_inicio).slice(0, 5)}–{String(l.e.hora_fim || "").slice(0, 5)}</span>}
+                      {(l.e?.hora_inicio || l.e?.hora_fim) && <span className="text-[10px] text-muteddim shrink-0">{String(l.e.hora_inicio || "?").slice(0, 5)}–{String(l.e.hora_fim || "?").slice(0, 5)}</span>}
                     </span>
                     <span className="font-mono text-[10px]">{fmt(l.ini)}</span>
                     <span className="font-mono text-[10px]">{fmt(l.fim)}</span>

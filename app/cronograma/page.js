@@ -6,7 +6,7 @@ import { avisarAlocacao } from "../../lib/notificacoes";
 import { useAuth, podeEditar, pode } from "../../lib/AuthContext";
 import { supabase } from "../../lib/supabase";
 import { hojeISO as todayISO, addDias, isoLocal } from "../../lib/datas";
-import { avancoPonderado, LISTA_STATUS_ETAPA as STATUS, AREAS, STATUS_PI, COR_STATUS_PI, rotuloStatusPi, corStatusPi, STATUS_ETAPA, FERIADOS_EXTRAS, datasAlertaEtapa, consolidarMacros, dataPlausivel } from "../../lib/constantes";
+import { avancoPonderado, LISTA_STATUS_ETAPA as STATUS, AREAS, STATUS_PI, COR_STATUS_PI, rotuloStatusPi, corStatusPi, STATUS_ETAPA, FERIADOS_EXTRAS, datasAlertaEtapa, consolidarMacros, dataPlausivel, textoHorario } from "../../lib/constantes";
 import { useToast, traduzirErro } from "../../lib/Toast";
 import PainelShell from "../../components/PainelShell";
 import { AbasCronograma, SeletorPi } from "../../components/ui";
@@ -198,6 +198,7 @@ export default function CronogramaPage() {
   const [pisModalAberto, setPisModalAberto] = useState(false);
   const [excluindoPi, setExcluindoPi] = useState(null);
   const [iaAberta, setIaAberta] = useState(false);
+  const [apagarBloco, setApagarBloco] = useState(false); // janela "Apagar em bloco"
   const [importarAberto, setImportarAberto] = useState(false); // cronograma feito fora do SGO (PDF/Excel)
   const [modeloAberto, setModeloAberto] = useState(null); // "aplicar" | "gerenciar"
   const [pisModalModo, setPisModalModo] = useState("create");
@@ -606,6 +607,10 @@ export default function CronogramaPage() {
         <AssistenteIA pi={piAtual} etapas={etapasDoPi} usuario={usuario} recursos={recursos} alocacoes={alocacoesRecurso.filter((x) => x.pi_id === piAtual.id)} onFechar={() => setIaAberta(false)}
           onAplicado={() => { recarregarEtapas(); recarregarDependencias(); recarregarAlocacoesRecurso(); }} />
       )}
+      {apagarBloco && piAtual && (
+        <ModalApagarBloco pi={piAtual} rotaNome={temRotas ? nomeRota(rotaAtual?.id || null) : ""} etapas={etapasDoPi} alocacoes={alocacoesRecurso} dependencias={dependencias} usuario={usuario}
+          onFechar={() => setApagarBloco(false)} onApagado={() => { recarregarEtapas(); recarregarDependencias(); recarregarAlocacoesRecurso(); }} />
+      )}
       {importarAberto && piAtual && (
         <ImportarCronograma pi={piAtual} etapas={etapasDoPi} usuario={usuario} rotaCampo={rotaCampo} rotaNome={temRotas ? nomeRota(rotaAtual?.id || null) : ""}
           alocacoes={alocacoesRecurso} dependencias={dependencias} onFechar={() => setImportarAberto(false)}
@@ -664,6 +669,11 @@ export default function CronogramaPage() {
               {editavel && (
                 <button onClick={addMacroEtapa} className="btn btn-contorno btn-sm !border-cyan !text-cyan hover:!bg-cyan/5">
                   <Icone nome="mais2" className="w-4 h-4" /> Macro-etapa
+                </button>
+              )}
+              {editavel && macroEtapas.length > 0 && (
+                <button onClick={() => setApagarBloco(true)} className="btn btn-contorno-perigo btn-sm" title="Abre uma janela para marcar e apagar várias etapas de uma vez">
+                  <Icone nome="lixo" className="w-4 h-4" /> Apagar em bloco
                 </button>
               )}
               {editavel && macroEtapas.length > 0 && (
@@ -1084,8 +1094,12 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
             onChange={(e) => setFimLocal(e.target.value)}
             className={`input !w-auto !py-1.5 !px-2 !text-xs ${datasInvertidas || dataRuim(fimLocal) ? "!border-red" : ""}`} />
         </div>
-        {nivel === 2 && (
-          <div className="flex gap-1 items-center" title="Horário de início e de finalização do detalhamento">
+        {/* horário: direto na sub-etapa ou no detalhamento; com itens dentro, vem deles (só leitura) */}
+        {calculada && (etapa.hora_inicio || etapa.hora_fim) && (
+          <div className="text-[11px] text-muted" title="Horário calculado pelos itens de dentro">{String(etapa.hora_inicio || "?").slice(0, 5)} às {String(etapa.hora_fim || "?").slice(0, 5)} · {nivel === 1 ? "pelos detalhamentos" : "pelas sub-etapas"}</div>
+        )}
+        {!calculada && (nivel >= 1 || etapa.hora_inicio || etapa.hora_fim) && (
+          <div className="flex gap-1 items-center" title="Horário de início e de finalização (opcional)">
             <input type="time" value={String(etapa.hora_inicio || "").slice(0, 5)} disabled={!editavel} aria-label="Hora de início"
               onChange={(e) => onChange(etapa.id, { hora_inicio: e.target.value || null })} className="input !w-auto !py-1 !px-2 !text-xs" />
             <span className="text-[11px] text-muteddim">às</span>
@@ -1491,8 +1505,129 @@ function AssistenteIA({ pi, etapas, usuario, recursos = [], alocacoes = [], onFe
     </Modal>
   );
 }
-// ---------------- Importar cronograma feito fora do SGO (PDF ou Excel) ----------------
-// 1) lê o arquivo em blocos (a hospedagem corta cada chamada em 60 s); 2) a IA varre a lista e pergunta
+// Apaga etapas (com tudo o que está dentro delas) desfazendo antes as ligações, em lotes e de baixo para cima.
+// Marcos de faturamento e ocorrências não são apagados: só deixam de apontar para a etapa.
+async function apagarEtapasEmLote(etapas, ids) {
+  const alvo = new Set(ids);
+  const cada = async (lista, fn) => {
+    for (let i = 0; i < lista.length; i += 100) {
+      const { error } = await fn(lista.slice(i, i + 100));
+      if (error && !/does not exist|schema cache/i.test(error.message)) throw error;
+    }
+  };
+  await cada(ids, (p) => supabase.from("etapa_dependencias").delete().in("etapa_id", p));
+  await cada(ids, (p) => supabase.from("etapa_dependencias").delete().in("depende_de_etapa_id", p));
+  await cada(ids, (p) => supabase.from("alocacoes_recurso").delete().in("etapa_id", p));
+  await cada(ids, (p) => supabase.from("solicitacoes_alteracao_cronograma").delete().in("etapa_id", p));
+  await cada(ids, (p) => supabase.from("marcos_faturamento").update({ etapa_id: null }).in("etapa_id", p));
+  await cada(ids, (p) => supabase.from("ocorrencias").update({ etapa_id: null }).in("etapa_id", p));
+  const porId = new Map(etapas.map((e) => [e.id, e]));
+  const prof = (e, p = 0) => { const pai = porId.get(e?.parent_etapa_id); return pai && p < 5 ? prof(pai, p + 1) : p; };
+  for (const n of [5, 4, 3, 2, 1, 0]) await cada(etapas.filter((e) => alvo.has(e.id) && prof(e) === n).map((e) => e.id), (p) => supabase.from("etapas").delete().in("id", p));
+}
+
+// ---------------- Apagar etapas em bloco (janela própria) ----------------
+function ModalApagarBloco({ pi, rotaNome, etapas, alocacoes, dependencias, usuario, onFechar, onApagado }) {
+  const { avisar } = useToast();
+  const [marcadas, setMarcadas] = useState(() => new Set());
+  const [busca, setBusca] = useState("");
+  const [confirmando, setConfirmando] = useState(null); // { solic, marcos, ocorr }
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState("");
+  const { linhas, filhos, pai } = useMemo(() => {
+    const filhos = {}, pai = {}, linhas = [];
+    [...etapas].sort((a, b) => (a.ordem ?? 999999) - (b.ordem ?? 999999) || String(a.created_at || "").localeCompare(String(b.created_at || "")))
+      .forEach((e) => { (filhos[e.parent_etapa_id || "raiz"] ||= []).push(e); pai[e.id] = e.parent_etapa_id || null; });
+    const desce = (id, prof, eap) => (filhos[id] || []).forEach((e, i) => { const n = eap ? `${eap}.${i + 1}` : String(i + 1); linhas.push({ e, prof, eap: n }); if (prof < 5) desce(e.id, prof + 1, n); });
+    desce("raiz", 0, "");
+    return { linhas, filhos, pai };
+  }, [etapas]);
+  const dentro = (id) => (filhos[id] || []).flatMap((f) => [f.id, ...dentro(f.id)]);
+  const visiveis = busca.trim() ? linhas.filter((l) => semAcento(l.e.nome).includes(semAcento(busca))) : linhas;
+  // apagar um grupo leva o que está dentro: marcar o grupo marca os itens; desmarcar um item desmarca o grupo
+  const alternar = (ids, marcar) => setMarcadas((m) => {
+    const n = new Set(m);
+    ids.forEach((id) => {
+      if (marcar) [id, ...dentro(id)].forEach((x) => n.add(x));
+      else { [id, ...dentro(id)].forEach((x) => n.delete(x)); let p = pai[id]; while (p) { n.delete(p); p = pai[p]; } }
+    });
+    return n;
+  });
+  const ids = linhas.map((l) => l.e.id).filter((id) => marcadas.has(id));
+  const nAloc = alocacoes.filter((a) => marcadas.has(a.etapa_id)).length;
+  const nDeps = dependencias.filter((d) => marcadas.has(d.etapa_id) !== marcadas.has(d.depende_de_etapa_id)).length;
+  const comAvanco = linhas.filter((l) => marcadas.has(l.e.id) && l.e.status && l.e.status !== "nao_iniciada").length;
+
+  const revisar = async () => {
+    setOcupado(true); setErro("");
+    const conta = async (tabela) => {
+      let total = 0;
+      for (let i = 0; i < ids.length; i += 100) { const { count } = await supabase.from(tabela).select("id", { count: "exact", head: true }).in("etapa_id", ids.slice(i, i + 100)); total += count || 0; }
+      return total;
+    };
+    const [solic, marcos, ocorr] = await Promise.all([conta("solicitacoes_alteracao_cronograma"), conta("marcos_faturamento"), conta("ocorrencias")]);
+    setConfirmando({ solic, marcos, ocorr }); setOcupado(false);
+  };
+  const apagar = async () => {
+    setOcupado(true); setErro("");
+    try {
+      await apagarEtapasEmLote(etapas, ids);
+      registrarLog(usuario, "Excluiu etapas em bloco", `${pi.codigo}${rotaNome ? ` (${rotaNome})` : ""} — ${ids.length} de ${etapas.length} etapa(s)`);
+      avisar(`${ids.length} etapa(s) apagada(s).`);
+      onApagado(); onFechar();
+    } catch (e) {
+      setErro(`Não foi possível apagar tudo: ${traduzirErro(e.message)} Parte das etapas ou das ligações pode já ter sido removida; confira o cronograma.`);
+      setOcupado(false); setConfirmando(null); setMarcadas(new Set()); onApagado();
+    }
+  };
+
+  return (
+    <Modal titulo={`Apagar etapas em bloco — ${pi.codigo}${rotaNome ? ` · ${rotaNome}` : ""}`} onFechar={() => !ocupado && onFechar()} largura="max-w-3xl" confirmarAoFechar={false}
+      rodape={confirmando ? <>
+        <button onClick={() => setConfirmando(null)} disabled={ocupado} className="btn btn-fantasma">Voltar</button>
+        <button onClick={apagar} disabled={ocupado} className="btn btn-perigo">{ocupado ? <><Spinner /> Apagando...</> : `Apagar ${ids.length} etapa(s)`}</button>
+      </> : <>
+        <button onClick={onFechar} disabled={ocupado} className="btn btn-fantasma">Cancelar</button>
+        <button onClick={revisar} disabled={ocupado || !ids.length} className="btn btn-perigo">{ocupado ? <><Spinner /> Verificando...</> : `Apagar marcadas (${ids.length})`}</button>
+      </>}>
+      <div className="flex flex-col gap-3">
+        {confirmando ? <>
+          <Aviso tipo="erro"><strong>{ids.length} de {etapas.length} etapa(s) serão apagadas.</strong> Isso não pode ser desfeito.</Aviso>
+          <ul className="text-sm list-disc pl-5 flex flex-col gap-1">
+            {comAvanco > 0 && <li>{comAvanco} já têm avanço (em andamento, paradas ou concluídas).</li>}
+            <li>{nDeps} dependência(s) com etapas que ficam ou com outros PIs serão desfeitas.</li>
+            <li>{nAloc} alocação(ões) de recursos serão apagadas.</li>
+            {confirmando.solic > 0 && <li>{confirmando.solic} solicitação(ões) de alteração serão apagadas.</li>}
+            {confirmando.marcos > 0 && <li>{confirmando.marcos} marco(s) de faturamento ficam, mas deixam de apontar para a etapa.</li>}
+            {confirmando.ocorr > 0 && <li>{confirmando.ocorr} ocorrência(s) ficam, mas deixam de apontar para a etapa.</li>}
+          </ul>
+        </> : <>
+          <div className="flex flex-wrap items-center gap-2">
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} className="input !py-1.5 !text-sm flex-1 min-w-[180px]" placeholder="Buscar etapa..." aria-label="Buscar etapa" />
+            <button onClick={() => alternar(visiveis.map((l) => l.e.id), true)} className="btn btn-contorno btn-sm">{busca.trim() ? "Marcar as encontradas" : "Marcar todas"}</button>
+            <button onClick={() => setMarcadas(new Set())} disabled={!marcadas.size} className="btn btn-contorno btn-sm">Desmarcar todas</button>
+          </div>
+          <div className="text-xs text-muted">Marcar uma etapa marca também tudo o que está dentro dela.</div>
+          <div className="overflow-y-auto max-h-[50vh] rolagem-fina border border-line rounded-xl divide-y divide-line">
+            {visiveis.map(({ e, prof, eap }) => (
+              <label key={e.id} className={`flex items-center gap-2.5 px-3 py-1.5 text-sm cursor-pointer ${marcadas.has(e.id) ? "bg-red/5" : "hover:bg-panel"}`} style={{ paddingLeft: 12 + prof * 20 }}>
+                <input type="checkbox" className="accent-red w-4 h-4 shrink-0" checked={marcadas.has(e.id)} onChange={() => alternar([e.id], !marcadas.has(e.id))} />
+                <span className="font-mono text-[10px] text-muteddim shrink-0">{eap}</span>
+                <span className={`flex-1 min-w-0 truncate ${prof === 0 ? "font-semibold" : ""}`} title={e.nome}>{e.nome}</span>
+                <span className="hidden sm:inline text-xs text-muted shrink-0">{e.data_prevista_inicio ? isoParaBR(e.data_prevista_inicio) : ""}{textoHorario(e)}</span>
+                <span className="text-xs shrink-0" style={{ color: STATUS_ETAPA[e.status]?.barra }}>{STATUS_ETAPA[e.status]?.rotulo}</span>
+              </label>
+            ))}
+            {!visiveis.length && <div className="p-4 text-sm text-muted text-center">Nenhuma etapa encontrada.</div>}
+          </div>
+        </>}
+        {erro && <Aviso tipo="erro">{erro}</Aviso>}
+      </div>
+    </Modal>
+  );
+}
+
+// ---------------- Importar cronograma feito fora do SGO (PDF ou Excel) ----------------// 1) lê o arquivo em blocos (a hospedagem corta cada chamada em 60 s); 2) a IA varre a lista e pergunta
 // o que ficou em dúvida; 3) conferência editável; 4) grava com as permissões do próprio usuário.
 const LINHAS_BLOCO = 40;
 const PDF_MAX = 3 * 1024 * 1024;
@@ -1509,7 +1644,11 @@ function textoCelula(cel) {
   if (v === null || v === undefined || (typeof v === "object" && !(v instanceof Date))) return "";
   if (v instanceof Date) {
     if (isNaN(v)) return "";
-    const iso = v.toISOString();
+    if (v.getUTCFullYear() < 1901) { // célula só com hora ou duração em horas
+      const min = Math.round((v.getTime() - Date.UTC(1899, 11, 30)) / 60000);
+      return min < 0 ? "" : `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+    }
+    const iso = new Date(Math.round(v.getTime() / 60000) * 60000).toISOString(); // arredonda ao minuto (o Excel guarda 07:59:59,99)
     return iso.slice(11, 16) === "00:00" ? iso.slice(0, 10) : `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
   }
   if (typeof v === "number") return /%/.test(cel.numFmt || "") ? `${Math.round(v * 1000) / 10}%` : String(Math.round(v * 1000) / 1000);
@@ -1550,11 +1689,13 @@ function itemDaLinha(linha, i) {
   const c = String(linha).split("|").map((x) => x.trim());
   const data = (s) => (dataPlausivel(s) ? s.slice(0, 10) : "");
   const hora = (s) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(s || "") ? s : "");
+  // 24:00 = 00:00 do dia seguinte
+  const ate24 = /^24:00/.test(c[7] || "") && data(c[5] || c[4]);
   const pct = parseFloat(String(c[8] || "").replace(",", "."));
   const equipesDoc = (c[11] || "").split(/[;,/]/).map((x) => x.trim()).filter(Boolean);
   const inteira = AREAS.find((a) => semAcento(a) === semAcento(c[11]));
   return {
-    n: i + 1, idDoc: c[0] || "", eap: c[1] || "", nivel: Math.max(0, parseInt(c[2], 10) || 0), nome: c[3] || "", inicio: data(c[4]), fim: data(c[5]), horaInicio: hora(c[6]), horaFim: hora(c[7]),
+    n: i + 1, idDoc: c[0] || "", eap: c[1] || "", nivel: Math.max(0, parseInt(c[2], 10) || 0), nome: c[3] || "", inicio: data(c[4]), fim: ate24 ? addDias(ate24, 1) : data(c[5]), horaInicio: hora(c[6]), horaFim: ate24 ? "00:00" : hora(c[7]),
     percentual: isNaN(pct) ? null : Math.min(100, Math.max(0, Math.round(pct))), status: STATUS_ETAPA[c[9]] ? c[9] : "", responsavel: c[10] || "", equipeDoc: c[11] || "",
     equipes: inteira ? [inteira] : AREAS.filter((a) => equipesDoc.some((e) => semAcento(e) === semAcento(a))),
     pred: (c[12] || "").split(/[,;]/).map((x) => x.trim()).filter(Boolean), ignorar: false,
@@ -1573,6 +1714,7 @@ function aplicarMudancas(itens, mudancas) {
       else if (m.campo === "nivel") { const x = parseInt(v, 10); if (!isNaN(x)) it.nivel = Math.max(0, /^[+-]/.test(v) ? it.nivel + x : x); }
       else if (m.campo === "nome") { if (v) it.nome = v; }
       else if (m.campo === "inicio" || m.campo === "fim") { if (!v || dataPlausivel(v)) it[m.campo] = v.slice(0, 10); }
+      else if (m.campo === "hora_inicio" || m.campo === "hora_fim") { if (!v || /^([01]\d|2[0-3]):[0-5]\d$/.test(v)) it[m.campo === "hora_inicio" ? "horaInicio" : "horaFim"] = v; }
       else if (m.campo === "percentual") { const x = parseFloat(v.replace(",", ".")); it.percentual = isNaN(x) ? null : Math.min(100, Math.max(0, Math.round(x))); }
       else if (m.campo === "status") { if (!v || STATUS_ETAPA[v]) it.status = v; }
       else if (m.campo === "responsavel") it.responsavel = v;
@@ -1595,7 +1737,12 @@ function montarArvore(itens) {
   return saida.map((x) => ({ ...x, temFilhos: comFilhos.has(x.n) }));
 }
 const problemaDatas = (x) => !x.temFilhos && x.inicio && x.fim && x.fim < x.inicio;
-const problemaHoras = (x) => x.prof === 2 && !x.temFilhos && x.horaInicio && x.horaFim && x.horaFim < x.horaInicio && (x.inicio || x.fim) === (x.fim || x.inicio);
+// hora a hora = os horários variam entre as tarefas; expediente repetido (08:00–17:00 em todas) não conta
+const ehHoraAHora = (itens) => {
+  const comHora = montarArvore(itens).filter((x) => !x.temFilhos && (x.horaInicio || x.horaFim));
+  return comHora.length > 0 && new Set(comHora.map((x) => `${x.horaInicio}-${x.horaFim}`)).size > 1;
+};
+const problemaHoras = (x) => !x.temFilhos && x.horaInicio && x.horaFim && x.horaFim < x.horaInicio && (x.inicio || x.fim) === (x.fim || x.inicio);
 
 function ImportarCronograma({ pi, etapas, usuario, rotaCampo, rotaNome, alocacoes, dependencias, onFechar, onImportado }) {
   const { avisar } = useToast();
@@ -1612,6 +1759,7 @@ function ImportarCronograma({ pi, etapas, usuario, rotaCampo, rotaNome, alocacoe
   const [itens, setItens] = useState([]);       // depois das respostas, editável
   const [avisoIA, setAvisoIA] = useState("");
   const [modo, setModo] = useState(etapas.length ? "" : "acrescentar");
+  const [horaAHora, setHoraAHora] = useState(false); // detectado na leitura; dá para trocar na conferência
   const [dataPadrao, setDataPadrao] = useState(todayISO());
   const leitura = useRef(null); // progresso da leitura, para continuar de onde parou
   const ativo = useRef(true);
@@ -1678,7 +1826,7 @@ function ImportarCronograma({ pi, etapas, usuario, rotaCampo, rotaNome, alocacoe
       if (!ativo.current) return;
       const base = L.linhas.map(itemDaLinha);
       const perguntas = (r.perguntas || []).filter((p) => p.pergunta && p.opcoes?.length);
-      setLidos(base); setAnalise({ resumo: r.resumo, perguntas }); setRespostas({}); setItens(base);
+      setLidos(base); setAnalise({ resumo: r.resumo, perguntas }); setRespostas({}); setItens(base); setHoraAHora(ehHoraAHora(base));
       setPasso(perguntas.length ? "duvidas" : "conferir");
     } catch (e) { if (ativo.current) setErro(e.message); }
     if (ativo.current) setOcupado(false);
@@ -1702,7 +1850,7 @@ function ImportarCronograma({ pi, etapas, usuario, rotaCampo, rotaNome, alocacoe
         novos = aplicarMudancas(novos, r.mudancas);
         if (r.observacao) setAvisoIA(r.observacao);
       }
-      setItens(novos); setPasso("conferir");
+      setItens(novos); setHoraAHora(ehHoraAHora(novos)); setPasso("conferir");
     } catch (e) { if (ativo.current) setErro(e.message); }
     if (ativo.current) setOcupado(false);
   };
@@ -1711,7 +1859,8 @@ function ImportarCronograma({ pi, etapas, usuario, rotaCampo, rotaNome, alocacoe
   const arvore = useMemo(() => montarArvore(itens), [itens]);
   const porN = useMemo(() => new Map(arvore.map((x) => [x.n, x])), [arvore]);
   const semData = arvore.filter((x) => !x.temFilhos && !x.inicio && !x.fim);
-  const comErro = arvore.filter((x) => problemaDatas(x) || problemaHoras(x) || !x.nome.trim());
+  const comErro = arvore.filter((x) => problemaDatas(x) || (horaAHora && problemaHoras(x)) || !x.nome.trim());
+  const temHoras = itens.some((x) => x.horaInicio || x.horaFim);
   const cortados = arvore.filter((x) => x.cortado).length;
   const equipesSoltas = [...new Set(arvore.filter((x) => x.equipeDoc && !x.equipes.length).map((x) => x.equipeDoc))];
   const mudar = (n, patch) => setItens((l) => l.map((x) => (x.n === n ? { ...x, ...patch } : x)));
@@ -1760,7 +1909,7 @@ function ImportarCronograma({ pi, etapas, usuario, rotaCampo, rotaNome, alocacoe
               data_prevista_inicio: datas[x.n].ini, data_prevista_fim: datas[x.n].fim,
               status: status === "nao_iniciada" && x.percentual > 0 ? "em_andamento" : status, percentual: status === "concluida" ? 100 : x.percentual || 0,
               responsavel_texto: x.responsavel || null, areas: x.equipes,
-              ...(prof === 2 ? { hora_inicio: x.horaInicio || null, hora_fim: x.horaFim || null } : {}),
+              ...(horaAHora ? { hora_inicio: x.temFilhos ? null : x.horaInicio || null, hora_fim: x.temFilhos ? null : x.horaFim || null } : {}),
             };
           });
           const { data, error } = await gravarTolerante(linhas, (l) => supabase.from("etapas").insert(l).select("id"));
@@ -1799,21 +1948,8 @@ function ImportarCronograma({ pi, etapas, usuario, rotaCampo, rotaNome, alocacoe
     }
     if (perdidas) avisos.push(`${perdidas} predecessora(s) do documento não puderam ser ligadas`);
     if (substituir) {
-      const partes = []; for (let i = 0; i < idsAntigos.length; i += 100) partes.push(idsAntigos.slice(i, i + 100));
-      const cada = async (fn) => { for (const p of partes) { const { error } = await fn(p); if (error && !/does not exist|schema cache/i.test(error.message)) throw error; } };
-      try {
-        await cada((p) => supabase.from("etapa_dependencias").delete().in("etapa_id", p));
-        await cada((p) => supabase.from("etapa_dependencias").delete().in("depende_de_etapa_id", p));
-        await cada((p) => supabase.from("alocacoes_recurso").delete().in("etapa_id", p));
-        await cada((p) => supabase.from("solicitacoes_alteracao_cronograma").delete().in("etapa_id", p));
-        await cada((p) => supabase.from("marcos_faturamento").update({ etapa_id: null }).in("etapa_id", p));
-        await cada((p) => supabase.from("ocorrencias").update({ etapa_id: null }).in("etapa_id", p));
-        const profAntiga = (e, p = 0) => { const pai = e?.parent_etapa_id && etapas.find((x) => x.id === e.parent_etapa_id); return pai && p < 5 ? profAntiga(pai, p + 1) : p; };
-        for (const prof of [5, 4, 3, 2, 1, 0]) { // de baixo para cima
-          const doNivel = etapas.filter((e) => profAntiga(e) === prof).map((e) => e.id);
-          for (let i = 0; i < doNivel.length; i += 100) { const { error } = await supabase.from("etapas").delete().in("id", doNivel.slice(i, i + 100)); if (error) throw error; }
-        }
-      } catch (e) { avisos.push(`o cronograma novo entrou, mas o antigo não pôde ser todo apagado (${e.message}); apague as etapas antigas na tela`); }
+      try { await apagarEtapasEmLote(etapas, idsAntigos); } catch (e)
+ { avisos.push(`o cronograma novo entrou, mas o antigo não pôde ser todo apagado (${e.message}); apague as etapas antigas na tela`); }
     }
     await registrarLog(usuario, "Importou cronograma externo", `${pi.codigo}${rotaNome ? ` (${rotaNome})` : ""} — ${arquivo.name}: ${arvore.length} etapas, ${pares.length} dependências${substituir ? `, substituindo ${etapas.length} etapa(s)` : ""}${avisos.length ? ` · ${avisos.join("; ")}` : ""}`);
     onImportado();
@@ -1894,7 +2030,7 @@ function ImportarCronograma({ pi, etapas, usuario, rotaCampo, rotaNome, alocacoe
         {passo === "conferir" && <>
           {analise?.perguntas?.length === 0 && <div className="rounded-xl bg-cyan/5 border border-cyan/20 p-3 text-sm">{analise.resumo} Nenhuma dúvida encontrada na varredura.</div>}
           {avisoIA && <Aviso tipo="alerta">{avisoIA}</Aviso>}
-          {comErro.length > 0 && <Aviso tipo="erro">{comErro.length} linha(s) com término antes do início ou sem nome (em vermelho). Corrija ou desmarque para importar.</Aviso>}
+          {comErro.length > 0 && <Aviso tipo="erro">{comErro.length} linha(s) com término antes do início (data ou hora) ou sem nome (em vermelho). Corrija ou desmarque para importar.</Aviso>}
           {cortados > 0 && <Aviso tipo="alerta">{cortados} linha(s) estavam abaixo do 3º nível no documento e entram como detalhamento, o último nível do SGO.</Aviso>}
           {equipesSoltas.length > 0 && <Aviso tipo="alerta">Equipes do documento sem equivalente no SGO, que ficarão em branco: {equipesSoltas.join(", ")}.</Aviso>}
           {semData.length > 0 && (
@@ -1911,6 +2047,12 @@ function ImportarCronograma({ pi, etapas, usuario, rotaCampo, rotaNome, alocacoe
               ))}
             </div>
           )}
+          {temHoras && (
+            <label className="flex items-start gap-2 text-sm rounded-xl border border-cyan/30 bg-cyan/5 p-3 cursor-pointer">
+              <input type="checkbox" className="accent-cyan w-4 h-4 mt-0.5" checked={horaAHora} onChange={(e) => setHoraAHora(e.target.checked)} />
+              <span><strong>Cronograma hora a hora</strong><span className="block text-xs text-muted">{horaAHora ? "Os horários de início e término serão gravados em cada etapa. Desmarque para usar só as datas." : "O documento traz horários, mas parecem ser só o expediente. Marque para gravá-los mesmo assim."}</span></span>
+            </label>
+          )}
           <div className="text-xs text-muted">Confira e corrija o que precisar. As setas mudam o nível (macro-etapa, sub-etapa, detalhamento). Desmarque o que não deve entrar.</div>
           <div className="overflow-auto max-h-[50vh] rolagem-fina border border-line rounded-xl">
             <table className="w-full text-xs min-w-[980px]">
@@ -1920,7 +2062,7 @@ function ImportarCronograma({ pi, etapas, usuario, rotaCampo, rotaNome, alocacoe
               <tbody>
                 {itens.map((it) => {
                   const x = porN.get(it.n);
-                  const ruim = x && (problemaDatas(x) || problemaHoras(x) || !x.nome.trim());
+                  const ruim = x && (problemaDatas(x) || (horaAHora && problemaHoras(x)) || !x.nome.trim());
                   return (
                     <tr key={it.n} className={`border-t border-line ${!x ? "opacity-40" : ruim ? "bg-red/10" : x.prof === 0 ? "bg-cyan/5" : ""}`}>
                       <td className="px-2 py-1"><input type="checkbox" className="accent-cyan w-4 h-4" checked={!it.ignorar} onChange={() => mudar(it.n, { ignorar: !it.ignorar })} aria-label={`Importar ${it.nome}`} /></td>
@@ -1933,7 +2075,7 @@ function ImportarCronograma({ pi, etapas, usuario, rotaCampo, rotaNome, alocacoe
                       {x?.temFilhos ? <td colSpan={4} className="px-2 py-1 text-muteddim">calculado pelos itens de dentro</td> : <>
                         {["inicio", "fim"].map((c) => (
                           <td key={c} className="px-2 py-1"><input type="date" value={it[c]} disabled={!x} onChange={(e) => mudar(it.n, { [c]: e.target.value })} className={`input !w-auto !py-1 !px-2 !text-xs ${x && !it.inicio && !it.fim ? "!border-amber" : ""}`} aria-label={c === "inicio" ? "Início" : "Término"} />
-                            {x?.prof === 2 && it[c === "inicio" ? "horaInicio" : "horaFim"] && <input type="time" value={it[c === "inicio" ? "horaInicio" : "horaFim"]} onChange={(e) => mudar(it.n, { [c === "inicio" ? "horaInicio" : "horaFim"]: e.target.value })} className="input !w-auto !py-1 !px-2 !text-xs mt-1" aria-label={c === "inicio" ? "Hora de início" : "Hora de término"} />}
+                            {x && horaAHora && <input type="time" value={it[c === "inicio" ? "horaInicio" : "horaFim"]} onChange={(e) => mudar(it.n, { [c === "inicio" ? "horaInicio" : "horaFim"]: e.target.value })} className="input !w-auto !py-1 !px-2 !text-xs mt-1" aria-label={c === "inicio" ? "Hora de início" : "Hora de término"} />}
                           </td>
                         ))}
                         <td className="px-2 py-1"><input type="number" min={0} max={100} value={it.percentual ?? ""} disabled={!x} onChange={(e) => mudar(it.n, { percentual: e.target.value === "" ? null : Math.min(100, Math.max(0, Math.round(Number(e.target.value)))) })} className="input !w-16 !py-1 !px-2 !text-xs" aria-label="Percentual" /></td>

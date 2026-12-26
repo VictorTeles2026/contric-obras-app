@@ -150,7 +150,9 @@ id|eap|nivel|nome|inicio|fim|hora_inicio|hora_fim|percentual|status|responsavel|
 - nivel: nível REAL no documento, começando em 0, mesmo que passe de 2. Deduza por EAP, recuo, nível de agrupamento, negrito ou tarefa-resumo.
 - nome: como está no documento, sem o código EAP; troque "|" por "/".
 - inicio e fim: AAAA-MM-DD. Datas brasileiras são dia/mês/ano. Se só houver início e duração, calcule o fim contando o primeiro dia (duração em dias úteis pula sábado e domingo). Nunca invente data.
-- hora_inicio/hora_fim: HH:MM, só se o documento trouxer horário específico da tarefa (ignore horário padrão de expediente repetido em todas, como 08:00/17:00).
+- hora_inicio/hora_fim: HH:MM (24 h). Transcreva SEMPRE que o documento trouxer horário, em qualquer nível, inclusive 08:00/17:00: é a tela que decide se o cronograma é hora a hora.
+- Cronograma hora a hora (parada, comissionamento, turno): a data pode estar só no título, no cabeçalho do dia ou numa linha acima ("Sábado 14/03", "Dia 1"); aplique-a às tarefas de baixo. Com início e duração em horas ou minutos, calcule o término. Tarefa que passa da meia-noite termina no dia seguinte (24:00 = 00:00 do dia seguinte). Se as colunas forem horas (07:00, 08:00...) com marcações na linha da tarefa, o início é a primeira hora marcada e o término é o fim da última.
+- Se o documento traz horários mas nenhuma data, deixe inicio e fim vazios e preencha as horas.
 - percentual: 0 a 100 sem o símbolo. status: só um dos quatro valores do SGO e só se o documento indicar.
 - responsavel: empresa ou pessoa responsável. equipe: disciplina/equipe/recurso (ex.: Elétrica), como está no documento.
 - predecessoras: ids separados por vírgula, sem tipo nem folga ("12TI+2 dias" vira "12").
@@ -171,8 +173,8 @@ const MUDANCAS = {
     type: "object", additionalProperties: false, required: ["linhas", "campo", "valor"],
     properties: {
       linhas: { type: "string", description: "Números das linhas afetadas, ex.: \"3\", \"1-20,25\", ou \"todas\"" },
-      campo: { type: "string", enum: ["ignorar", "nome", "nivel", "inicio", "fim", "percentual", "status", "responsavel", "equipes"] },
-      valor: { type: "string", description: "ignorar: sim ou nao. nivel: 0, 1, 2 (ou +1 / -1 para deslocar). equipes: nomes do SGO separados por ;. Datas AAAA-MM-DD." },
+      campo: { type: "string", enum: ["ignorar", "nome", "nivel", "inicio", "fim", "hora_inicio", "hora_fim", "percentual", "status", "responsavel", "equipes"] },
+      valor: { type: "string", description: "ignorar: sim ou nao. nivel: 0, 1, 2 (ou +1 / -1 para deslocar). equipes: nomes do SGO separados por ;. Datas AAAA-MM-DD, horas HH:MM." },
     },
   },
 };
@@ -253,8 +255,9 @@ async function importarCronograma({ admin, interno, corpo }) {
 - nível: linha que é só o nome do projeto (ignorar? as filhas sobem sozinhas), mais de 3 níveis, tarefas soltas;
 - nomenclatura: equipes/disciplinas do documento que não existem no SGO (qual equipe do SGO corresponde?), responsáveis com grafias diferentes, status diferentes;
 - datas faltando em tarefas sem filhas, fim antes do início, dia/mês ambíguos, ano estranho;
+- cronograma hora a hora: horários sem data (qual é o dia?), "Dia 1/Dia 2" sem data de calendário, término antes do início que pareça virada da meia-noite, turnos ambíguos;
 - percentual e status que se contradizem; tarefas repetidas; linhas que não parecem atividade.
-Não pergunte sobre datas de tarefas que têm filhas (o SGO calcula). Cada opção deve trazer em "mudancas" tudo o que precisa ser alterado se for escolhida (lista vazia = manter como está).`);
+Não pergunte sobre datas ou horários de tarefas que têm filhas (o SGO calcula). Cada opção deve trazer em "mudancas" tudo o que precisa ser alterado se for escolhida (lista vazia = manter como está).`);
     if (!r.erro) await admin.from("logs_auditoria").insert({ usuario_id: interno.id, usuario_nome: interno.nome, acao: "Leu cronograma externo com IA", detalhe: `${pi.codigo} — ${String(corpo.arquivo || "").slice(0, 150)} · ${corpo.linhas.length} tarefa(s) lida(s)` });
     return responder(r, { equipes });
   }
