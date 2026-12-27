@@ -299,6 +299,13 @@ const TEMAS_JV = {
     "--jv-t3": "#2a5a78", "--jv-t4": "#0b7ea6", "--jv-t5": "#4b7a96", "--jv-t6": "#6d8ea3", "--jv-ac": "#0b84a5", "--jv-ac2": "#3fb0d0", "--jv-bd": "#b9d6e6",
     "--jv-trk": "#d7e7f0", "--jv-hv": "#dff0f8", "--jv-pop": "#ffffff", "--jv-off": "#b6c8d4", "--jv-card": "rgba(255,255,255,.85)", "--jv-cardh": "rgba(223,240,248,.95)", "--jv-scan": "rgba(11,132,165,.03)" },
 };
+// bordas e cantos que redimensionam o quadro do PI no Jarvis: [lado x, lado y, posição]
+const ALCAS_JV = [
+  [0, -1, { top: -4, left: 10, right: 10, height: 8, cursor: "ns-resize" }], [0, 1, { bottom: -4, left: 10, right: 10, height: 8, cursor: "ns-resize" }],
+  [-1, 0, { left: -4, top: 10, bottom: 10, width: 8, cursor: "ew-resize" }], [1, 0, { right: -4, top: 10, bottom: 10, width: 8, cursor: "ew-resize" }],
+  [-1, -1, { left: -4, top: -4, width: 14, height: 14, cursor: "nwse-resize" }], [1, 1, { right: -4, bottom: -4, width: 18, height: 18, cursor: "nwse-resize" }],
+  [1, -1, { right: -4, top: -4, width: 14, height: 14, cursor: "nesw-resize" }], [-1, 1, { left: -4, bottom: -4, width: 14, height: 14, cursor: "nesw-resize" }],
+];
 const ehAbertoPi = (p) => statusDoPi(p) === "ativo";
 
 function useRelogio() {
@@ -444,8 +451,8 @@ function MiniMedidor({ rotulo, valor, valor2, max = 100, cor, sufixo = "%", peri
         <path d="M5 20 A15 15 0 0 1 35 20" fill="none" strokeWidth="3.5" strokeLinecap="round" strokeDasharray={`${L * f} ${L}`} style={{ stroke: c, filter: `drop-shadow(0 0 2px ${c})` }} />
         {f2 !== null && <path d="M9 20 A11 11 0 0 1 31 20" fill="none" strokeWidth="1.6" strokeLinecap="round" strokeDasharray={`${L2 * f2} ${L2}`} style={{ stroke: "#ffb547" }} />}
       </svg>
-      <div className="text-[12px] font-semibold leading-none -mt-[11px] tabular-nums" style={{ color: c }}>{vazio ? "—" : `${Math.round(valor * t)}${sufixo}`}</div>
-      <div className="text-[8.5px] tracking-wide text-[color:var(--jv-t5)] mt-0.5 leading-none">{rotulo}</div>
+      <div className="jv-f3 font-semibold leading-none -mt-[.92em] tabular-nums" style={{ color: c }}>{vazio ? "—" : `${Math.round(valor * t)}${sufixo}`}</div>
+      <div className="jv-f5 tracking-wide text-[color:var(--jv-t5)] mt-0.5 leading-none">{rotulo}</div>
     </div>
   );
 }
@@ -480,6 +487,11 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
   const alternarRapido = (k) => { setRapidos((r) => (r.includes(k) ? r.filter((x) => x !== k) : [...r.filter((x) => !(k === "noRitmo" && x === "foraRitmo") && !(k === "foraRitmo" && x === "noRitmo")), k])); setPagina(0); };
   const [ordem, setOrdem] = useState([]);
   const [arrastando, setArrastando] = useState(null);
+  // tamanho dos quadros ajustado à mão: { [id do PI]: { w: colunas de 12, h: altura mínima em px } }
+  const [tamanhos, setTamanhos] = useState({});
+  const tamanhosRef = useRef(tamanhos); tamanhosRef.current = tamanhos;
+  const gradeRef = useRef(null);
+  const redimRef = useRef({ ativo: false, fim: 0 }); // evita arrastar/abrir o PI ao soltar a borda
   const [foco, setFoco] = useState(null);
   const [verGraficos, setVerGraficos] = useState(true);
   const [tema, setTema] = useState("escuro");
@@ -488,6 +500,7 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
       const n = Number(localStorage.getItem(`${chave}:porTela`)); if (OPCOES_POR_TELA.includes(n)) setPorTela(n);
       const tm = localStorage.getItem(`${chave}:tema`); if (tm === "claro" || tm === "escuro") setTema(tm);
       const od = JSON.parse(localStorage.getItem(`${chave}:ordem`) || "[]"); if (Array.isArray(od)) setOrdem(od);
+      const tq = JSON.parse(localStorage.getItem(`${chave}:tamanhos`) || "{}"); if (tq && typeof tq === "object" && !Array.isArray(tq)) setTamanhos(tq);
       if (localStorage.getItem(`${chave}:graficos`) === "0") setVerGraficos(false);
     } catch { /* sem armazenamento */ }
   }, [chave]);
@@ -574,7 +587,29 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
     setOrdem(ids); setArrastando(null);
     try { localStorage.setItem(`${chave}:ordem`, JSON.stringify(ids)); } catch { /* ignora */ }
   };
-  const resetOrdem = () => { setOrdem([]); try { localStorage.removeItem(`${chave}:ordem`); } catch { /* ignora */ } };
+  // puxar uma borda ou canto do quadro (dx/dy: -1, 0 ou 1 = lado puxado); a largura encaixa em 12 colunas
+  const iniciarRedim = (e, id, dx, dy) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const alca = e.currentTarget, r = alca.parentElement.getBoundingClientRect();
+    const coluna = (gradeRef.current.clientWidth + 8) / 12, x0 = e.clientX, y0 = e.clientY;
+    redimRef.current.ativo = true;
+    try { alca.setPointerCapture(e.pointerId); } catch { /* segue sem captura */ }
+    const mover = (ev) => setTamanhos((s) => {
+      const n = { ...(s[id] || {}) };
+      if (dx) n.w = Math.max(2, Math.min(12, Math.round((r.width + 8 + (ev.clientX - x0) * dx) / coluna)));
+      if (dy) n.h = Math.max(80, Math.min(900, Math.round((r.height + (ev.clientY - y0) * dy) / 10) * 10));
+      return { ...s, [id]: n };
+    });
+    const soltarAlca = () => {
+      window.removeEventListener("pointermove", mover); window.removeEventListener("pointerup", soltarAlca); window.removeEventListener("pointercancel", soltarAlca);
+      redimRef.current = { ativo: false, fim: Date.now() };
+      setTimeout(() => { try { localStorage.setItem(`${chave}:tamanhos`, JSON.stringify(tamanhosRef.current)); } catch { /* ignora */ } }, 50);
+    };
+    window.addEventListener("pointermove", mover); window.addEventListener("pointerup", soltarAlca); window.addEventListener("pointercancel", soltarAlca);
+  };
+  // volta tamanhos e ordem ao padrão (4 por linha, alertas primeiro)
+  const restaurarLayout = () => { setOrdem([]); setTamanhos({}); try { localStorage.removeItem(`${chave}:ordem`); localStorage.removeItem(`${chave}:tamanhos`); } catch { /* ignora */ } };
   const paginas = Math.max(1, Math.ceil(filtrados.length / porTela));
   const pag = Math.min(pagina, paginas - 1);
   const daPagina = filtrados.slice(pag * porTela, pag * porTela + porTela);
@@ -604,6 +639,15 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
         .jv-c{position:relative;border:1px solid var(--jv-bd);background:var(--jv-card)}
         .jv-c:before,.jv-c:after{content:"";position:absolute;width:9px;height:9px;border-color:var(--jv-ac);border-style:solid}
         .jv-c:before{top:-1px;left:-1px;border-width:1px 0 0 1px}.jv-c:after{bottom:-1px;right:-1px;border-width:0 1px 1px 0}
+        .jv-grade{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+        .jv-q{container-type:inline-size;min-width:0;display:flex}
+        .jv-f1{font-size:clamp(14px,4.3cqw,32px)}.jv-f2{font-size:clamp(12px,3.5cqw,26px)}.jv-f3{font-size:clamp(10px,3.2cqw,26px)}.jv-f4{font-size:clamp(9.5px,2.7cqw,20px)}.jv-f5{font-size:clamp(8px,2.3cqw,17px)}
+        .jv-ok{border-color:transparent;border-radius:8px}.jv-ok:before,.jv-ok:after{display:none}
+        .jv-aro{position:absolute;inset:-1px;border:clamp(4px,1.4cqw,9px) solid #3ee08f;border-radius:8px;filter:drop-shadow(0 0 3px #3ee08f);pointer-events:none}
+        .jv-h{display:none;position:absolute;z-index:3;touch-action:none}
+        @media (min-width:640px){.jv-grade{grid-template-columns:repeat(2,minmax(0,1fr))}}
+        @media (min-width:1024px){.jv-grade{grid-template-columns:repeat(12,minmax(0,1fr))}.jv-q{grid-column:span var(--w);min-height:var(--h)}.jv-h{display:block}}
+        .jv-q:hover .jv-canto{border-color:var(--jv-ac)}
         .jv-pisca{animation:jvp 1s steps(2,start) infinite}
         @keyframes jvp{50%{background:rgba(255,40,60,.28);box-shadow:inset 0 0 0 1px #ff4d5e}}
         .jv-gira{transform-origin:26px 26px;animation:jvg 8s linear infinite}.jv-gira2{transform-origin:26px 26px;animation:jvg 5s linear infinite reverse}
@@ -670,7 +714,7 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
               {l} ({ordenados.filter(fn).length})
             </button>
           ))}
-          {ordem.length > 0 && <button onClick={resetOrdem} className="border border-[color:var(--jv-bd)] px-2 py-1 hover:border-[color:var(--jv-ac)]" title="Voltar para a ordem automática (alertas primeiro)">↺ ORDEM AUTOMÁTICA</button>}
+          <button onClick={restaurarLayout} className="border border-[color:var(--jv-bd)] px-2 py-1 hover:border-[color:var(--jv-ac)]" title="Voltar ao padrão: 4 PIs por linha, tamanho igual e ordem automática (alertas primeiro)">↺ RESTAURAR LAYOUT</button>
           <button onClick={() => { const v = !verGraficos; setVerGraficos(v); try { localStorage.setItem(`${chave}:graficos`, v ? "1" : "0"); } catch { /* ignora */ } }} className="border border-[color:var(--jv-bd)] px-2 py-1 hover:border-[color:var(--jv-ac)]">{verGraficos ? "▴ OCULTAR GRÁFICOS" : "▾ GRÁFICOS"}</button>
           <span className="hidden 2xl:inline"><span style={{color:"#ff4d5e"}}>●</span> EM ALERTA</span><span className="hidden 2xl:inline text-[#ffb547]">▲ NÃO LIDO / EM APROVAÇÃO</span>
           <div className="flex items-center gap-1 ml-auto">
@@ -697,25 +741,33 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
         )}
         {cartoes.length > 0 && filtrados.length === 0 && <div className="jv-c p-6 text-center text-[11px] tracking-widest text-[color:var(--jv-t4)]">NENHUM PI NOS FILTROS SELECIONADOS</div>}
         {cartoes.length === 0 && <div className="jv-c p-8 text-center text-[12px] tracking-widest text-[color:var(--jv-t4)]">NENHUM PI NO FILTRO · ABRA O FILTRO E SELECIONE AS OBRAS</div>}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2">
+        <div ref={gradeRef} className="jv-grade">
           {daPagina.map((c) => {
             const triangulo = c.rdoAprov + c.ocAprov + c.naoLidos > 0;
             const dicaTri = [c.rdoAprov && `${c.rdoAprov} RDO em aprovação`, c.ocAprov && `${c.ocAprov} ocorrência(s) em aprovação`, c.naoLidos && `${c.naoLidos} RDO/ocorrência não lido(s) (30 dias)`].filter(Boolean).join(" · ");
+            const concluido = c.avanco >= 100 || statusDoPi(c.p) === "concluido";
+            const tam = tamanhos[c.p.id] || {};
             return (
-              <Link key={c.p.id} href={`/pi?id=${c.p.id}`} onClick={onFechar} draggable
-                onDragStart={(e) => { setArrastando(c.p.id); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", c.p.id); } catch { /* ignora */ } }}
+              <Link key={c.p.id} href={`/pi?id=${c.p.id}`} draggable style={{ "--w": tam.w || 3, "--h": tam.h ? `${tam.h}px` : "0px" }}
+                onClick={(e) => { if (redimRef.current.ativo || Date.now() - redimRef.current.fim < 300) { e.preventDefault(); return; } onFechar(); }}
+                onDragStart={(e) => { if (redimRef.current.ativo) { e.preventDefault(); return; } setArrastando(c.p.id); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", c.p.id); } catch { /* ignora */ } }}
                 onDragEnd={() => setArrastando(null)} onDragOver={(e) => { if (arrastando) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); soltar(c.p.id); }}
-                onMouseEnter={() => setFoco(c)} onMouseLeave={() => setFoco(null)} title="Arraste para reorganizar · clique para abrir"
-                className={`jv-c block px-2 pt-1.5 pb-1.5 hover:bg-[color:var(--jv-cardh)] transition-colors cursor-grab active:cursor-grabbing ${arrastando === c.p.id ? "jv-arr" : ""} ${arrastando && arrastando !== c.p.id ? "jv-alvo" : ""}`}>
-                <div className="flex items-center gap-1.5 text-[11px] mb-0.5 min-w-0">
-                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: c.qtdPerigo ? JV.ru : JV.bom, boxShadow: `0 0 6px ${c.qtdPerigo ? JV.ru : JV.bom}` }} />
-                  <span className="text-[color:var(--jv-ac)] font-semibold shrink-0">{c.p.codigo}</span>
-                  <span className="truncate text-[10px] text-[color:var(--jv-t3)]">{c.p.cliente}{c.obras ? ` · ${c.obras} OBRAS` : c.p.projeto ? ` · ${c.p.projeto}` : ""}</span>
+                onMouseEnter={() => setFoco(c)} onMouseLeave={() => setFoco(null)} title="Arraste para reorganizar · puxe as bordas para redimensionar · clique para abrir"
+                className={`jv-c jv-q ${concluido ? "jv-ok" : ""} hover:bg-[color:var(--jv-cardh)] transition-colors cursor-grab active:cursor-grabbing ${arrastando === c.p.id ? "jv-arr" : ""} ${arrastando && arrastando !== c.p.id ? "jv-alvo" : ""}`}>
+                {concluido && <span className="jv-aro" role="img" aria-label="PI concluído ou com avanço de 100%" />}
+                <div className="flex-1 min-w-0 flex flex-col justify-between gap-1" style={{ padding: concluido ? "calc(clamp(4px, 1.4cqw, 9px) + 5px)" : "6px 8px" }}>
+                <div className="font-bold leading-tight">
+                <div className="flex items-start gap-1.5 min-w-0 jv-f1">
+                  <span className="w-[.45em] h-[.45em] mt-[.4em] rounded-full shrink-0" style={{ background: c.qtdPerigo ? JV.ru : JV.bom, boxShadow: `0 0 6px ${c.qtdPerigo ? JV.ru : JV.bom}` }} />
+                  <span className="text-[color:var(--jv-ac)] shrink-0">{c.p.codigo}</span>
+                  <span className="ml-auto min-w-0 text-right break-words text-[color:var(--jv-t0)]">{c.p.cliente || "—"}</span>
                   {triangulo && (
-                    <span className="ml-auto shrink-0 jv-pisca rounded px-0.5" title={dicaTri} aria-label={dicaTri}>
-                      <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true"><path d="M12 3 L22 20 H2 Z" fill="#ffb547" stroke="#ffb547" strokeWidth="1.5" strokeLinejoin="round" style={{ filter: "drop-shadow(0 0 4px #ffb547)" }} /><rect x="11" y="9" width="2" height="6" fill="#020b14" /><rect x="11" y="16.5" width="2" height="2" fill="#020b14" /></svg>
+                    <span className="shrink-0 jv-pisca rounded px-0.5" title={dicaTri} role="img" aria-label={dicaTri}>
+                      <svg viewBox="0 0 24 24" className="w-[1.15em] h-[1.15em]" aria-hidden="true"><path d="M12 3 L22 20 H2 Z" fill="#ffb547" stroke="#ffb547" strokeWidth="1.5" strokeLinejoin="round" style={{ filter: "drop-shadow(0 0 4px #ffb547)" }} /><rect x="11" y="9" width="2" height="6" fill="#020b14" /><rect x="11" y="16.5" width="2" height="2" fill="#020b14" /></svg>
                     </span>
                   )}
+                </div>
+                <div className="jv-f2 mt-0.5 break-words text-[color:var(--jv-t0)]">{[c.p.projeto, c.obras && `${c.obras} OBRAS`].filter(Boolean).join(" · ") || "—"}</div>
                 </div>
                 <div className="grid grid-cols-6 gap-0.5">
                   <MiniMedidor rotulo="AVANÇO" valor={c.avanco} valor2={c.plan} cor={JV.ok} t={t} dica={`Avanço físico real (arco externo)${c.plan !== null ? ` × previsto para hoje ${c.plan}% (arco interno âmbar)` : ""}`} />
@@ -729,17 +781,23 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
                     cor={c.horas !== null && c.avanco !== null && c.horas > c.avanco ? JV.ru : JV.bom} dica="Consumo de horas (realizado ÷ orçado)" />
                   <MiniMedidor rotulo="ATRAS." valor={c.atrasadas} max={Math.max(5, c.atrasadas)} sufixo="" t={t} perigo={c.perigo.atrasadas} cor={c.atrasadas ? JV.ru : JV.bom} dica="Etapas atrasadas" />
                 </div>
-                <div className="grid grid-cols-4 gap-0.5 mt-1 text-[8.5px] tracking-wide text-[color:var(--jv-t5)] leading-tight">
-                  <div className="px-0.5">PRAZO<span className="block text-[10px] text-[color:var(--jv-t0)]">{dataBR(c.prazo)}</span></div>
-                  <div className={`px-0.5 ${c.perigo.fim ? "jv-pisca" : ""}`}>FIM PREV<span className="block text-[10px]" style={{ color: c.perigo.fim ? "#ff6b78" : "var(--jv-t0)" }}>{dataBR(c.finalizacao)}</span></div>
-                  <div className={`px-0.5 ${c.perigo.med ? "jv-pisca" : ""}`} title={verValores && c.medValor ? `R$ ${c.medValor.toLocaleString("pt-BR")}` : undefined}>MED {PRAZOS.medicoes}D<span className="block text-[10px] text-[color:var(--jv-t0)]">{c.med20}</span></div>
-                  <div className={`px-0.5 ${c.perigo.pend ? "jv-pisca" : ""}`}>PEND<span className="block text-[10px]" style={{ color: c.pend ? "#ff6b78" : "var(--jv-t0)" }}>{c.pend}</span></div>
+                <div className="grid grid-cols-4 gap-0.5 jv-f5 tracking-wide text-[color:var(--jv-t5)] leading-tight">
+                  <div className="px-0.5">PRAZO<span className="block jv-f4 text-[color:var(--jv-t0)]">{dataBR(c.prazo)}</span></div>
+                  <div className={`px-0.5 ${c.perigo.fim ? "jv-pisca" : ""}`}>FIM PREV<span className="block jv-f4" style={{ color: c.perigo.fim ? "#ff6b78" : "var(--jv-t0)" }}>{dataBR(c.finalizacao)}</span></div>
+                  <div className={`px-0.5 ${c.perigo.med ? "jv-pisca" : ""}`} title={verValores && c.medValor ? `R$ ${c.medValor.toLocaleString("pt-BR")}` : undefined}>MED {PRAZOS.medicoes}D<span className="block jv-f4 text-[color:var(--jv-t0)]">{c.med20}</span></div>
+                  <div className={`px-0.5 ${c.perigo.pend ? "jv-pisca" : ""}`}>PEND<span className="block jv-f4" style={{ color: c.pend ? "#ff6b78" : "var(--jv-t0)" }}>{c.pend}</span></div>
                 </div>
+                </div>
+                {ALCAS_JV.map(([dx, dy, estilo]) => (
+                  <span key={`${dx}${dy}`} aria-hidden="true" className="jv-h" style={estilo} onPointerDown={(e) => iniciarRedim(e, c.p.id, dx, dy)}>
+                    {dx === 1 && dy === 1 && <span className="jv-canto absolute right-[3px] bottom-[3px] w-2 h-2 border-r-2 border-b-2 border-[color:var(--jv-bd)]" />}
+                  </span>
+                ))}
               </Link>
             );
           })}
         </div>
-        <div className="mt-3 text-[9px] tracking-wider text-[color:var(--jv-t6)] mb-8">CLIQUE NUM PI PARA ABRIR · ARRASTE PARA REORGANIZAR · ESC PARA SAIR · PISCANDO = FORA DO NORMAL (RITMO &lt; 80%, CONSUMO ACIMA DO AVANÇO, ETAPA ATRASADA, FIM APÓS O PRAZO, MEDIÇÃO VENCIDA, PENDÊNCIA)</div>
+        <div className="mt-3 text-[9px] tracking-wider text-[color:var(--jv-t6)] mb-8">CLIQUE NUM PI PARA ABRIR · ARRASTE PARA REORGANIZAR · PUXE AS BORDAS PARA REDIMENSIONAR · CONTORNO VERDE = CONCLUÍDO · ESC PARA SAIR · PISCANDO = FORA DO NORMAL (RITMO &lt; 80%, CONSUMO ACIMA DO AVANÇO, ETAPA ATRASADA, FIM APÓS O PRAZO, MEDIÇÃO VENCIDA, PENDÊNCIA)</div>
       </div>
       {ticker.length > 0 && (
         <div className="fixed bottom-0 inset-x-0 z-[71] overflow-hidden border-t border-[color:var(--jv-bd)] bg-[color:var(--jv-pop)] text-[10px] tracking-widest py-1" aria-label="Alertas">
