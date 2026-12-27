@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Responsive, WidthProvider } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
@@ -8,7 +8,7 @@ import "react-resizable/css/styles.css";
 import { useTabela } from "../../lib/dados";
 import { useAuth, pode } from "../../lib/AuthContext";
 import { diasAte, formatarData, saudacao } from "../../lib/datas";
-import { STATUS_PI, COR_STATUS_PI, PRAZOS, consolidarMacros } from "../../lib/constantes";
+import { avancoPonderado, previstoPonderado, STATUS_PI, COR_STATUS_PI, STATUS_OPERACIONAL, statusDoPi, operacionalDoPi, rotuloStatusPi, corStatusPi, PRAZOS, consolidarMacros } from "../../lib/constantes";
 import { horasDoLancamento } from "../../lib/horas";
 import PainelShell from "../../components/PainelShell";
 import { CabecalhoPagina, Esqueleto, EstadoVazio, BotaoLimpar } from "../../components/ui";
@@ -103,7 +103,7 @@ export default function DashboardPage() {
   const podeMover = breakpoint !== "sm";
 
   // ---- dados ----
-  const pisAtivos = pis.filter((p) => p.status === "ativo");
+  const pisAtivos = pis.filter((p) => statusDoPi(p) === "ativo");
   const etapasAtrasadas = etapas.filter((e) => e.status !== "concluida" && diasAte(e.data_prevista_fim) !== null && diasAte(e.data_prevista_fim) < 0
     && pisAtivos.some((p) => p.id === e.pi_id));
   const pendencias = rdosPendentes.length + horasPendentes.length;
@@ -124,13 +124,13 @@ export default function DashboardPage() {
   const progressoDoPi = (piId) => {
     const macros = etapas.filter((e) => e.pi_id === piId && !e.parent_etapa_id);
     if (!macros.length) return null;
-    const soma = macros.reduce((s, e) => s + (e.status === "concluida" ? 100 : Number(e.percentual) || 0), 0);
-    return Math.round(soma / macros.length);
+    return avancoPonderado(etapas.filter((e) => e.pi_id === piId));
+    // (avanço ponderado pela duração das atividades)
   };
 
   const termo = busca.trim().toLowerCase();
   const pisFiltrados = pis.filter((p) =>
-    (!filtroStatus || p.status === filtroStatus) &&
+    (!filtroStatus || (STATUS_OPERACIONAL[filtroStatus] ? statusDoPi(p) === "ativo" && operacionalDoPi(p) === filtroStatus : statusDoPi(p) === filtroStatus)) &&
     (!termo || [p.codigo, p.cliente, p.projeto].some((c) => (c || "").toLowerCase().includes(termo))));
 
   const quadros = {
@@ -154,7 +154,7 @@ export default function DashboardPage() {
           <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nº, cliente ou projeto" className="input pl-9" />
         </div>
         <div className="flex flex-wrap gap-1.5 mb-3">
-          {[["", "Todos"], ...Object.entries(STATUS_PI)].map(([v, l]) => (
+          {[["", "Todos"], ...Object.entries(STATUS_PI), ...Object.entries(STATUS_OPERACIONAL)].map(([v, l]) => (
             <button key={v} onClick={() => setFiltroStatus(v)} className={`chip ${filtroStatus === v ? "chip-ativo" : ""}`}>{l}</button>
           ))}
           <BotaoLimpar qtd={(busca ? 1 : 0) + (filtroStatus !== "ativo" ? 1 : 0)} onClick={() => { setBusca(""); setFiltroStatus("ativo"); }} />
@@ -175,7 +175,7 @@ export default function DashboardPage() {
                     <div className="font-semibold text-sm truncate"><span className="font-mono text-cyan">{pi.codigo}</span> · {pi.cliente || "—"}</div>
                     {pi.projeto && <div className="text-xs text-muted truncate">{pi.projeto}</div>}
                   </div>
-                  <span className={`selo shrink-0 ${COR_STATUS_PI[pi.status] || "bg-panel text-muted"}`}>{STATUS_PI[pi.status] || pi.status}</span>
+                  <span className={`selo shrink-0 ${corStatusPi(pi)}`}>{rotuloStatusPi(pi)}</span>
                 </div>
                 {prog !== null && (
                   <div className="flex items-center gap-2 mt-2">
@@ -299,7 +299,14 @@ const TEMAS_JV = {
     "--jv-t3": "#2a5a78", "--jv-t4": "#0b7ea6", "--jv-t5": "#4b7a96", "--jv-t6": "#6d8ea3", "--jv-ac": "#0b84a5", "--jv-ac2": "#3fb0d0", "--jv-bd": "#b9d6e6",
     "--jv-trk": "#d7e7f0", "--jv-hv": "#dff0f8", "--jv-pop": "#ffffff", "--jv-off": "#b6c8d4", "--jv-card": "rgba(255,255,255,.85)", "--jv-cardh": "rgba(223,240,248,.95)", "--jv-scan": "rgba(11,132,165,.03)" },
 };
-const ehAbertoPi = (p) => !["concluido", "cancelado"].includes(p.status || "ativo");
+// bordas e cantos que redimensionam o quadro do PI no Jarvis: [lado x, lado y, posição]
+const ALCAS_JV = [
+  [0, -1, { top: -4, left: 10, right: 10, height: 8, cursor: "ns-resize" }], [0, 1, { bottom: -4, left: 10, right: 10, height: 8, cursor: "ns-resize" }],
+  [-1, 0, { left: -4, top: 10, bottom: 10, width: 8, cursor: "ew-resize" }], [1, 0, { right: -4, top: 10, bottom: 10, width: 8, cursor: "ew-resize" }],
+  [-1, -1, { left: -4, top: -4, width: 14, height: 14, cursor: "nwse-resize" }], [1, 1, { right: -4, bottom: -4, width: 18, height: 18, cursor: "nwse-resize" }],
+  [1, -1, { right: -4, top: -4, width: 14, height: 14, cursor: "nesw-resize" }], [-1, 1, { left: -4, bottom: -4, width: 14, height: 14, cursor: "nesw-resize" }],
+];
+const ehAbertoPi = (p) => statusDoPi(p) === "ativo";
 
 function useRelogio() {
   const [agora, setAgora] = useState(() => new Date());
@@ -318,19 +325,134 @@ function useAnimacaoJarvis(chave) {
   }, [chave]);
   return t;
 }
-function MiniMedidor({ rotulo, valor, max = 100, cor, sufixo = "%", perigo, t, dica }) {
+// ---- inicialização (opção C): reator no centro + log de sistemas em paralelo; no fim os painéis "voam" para o lugar.
+// Um único canvas (GPU), ~2,8s, os dados carregam em paralelo. Pular: clique / Esc. "Não mostrar hoje" guarda no navegador.
+function JarvisBoot({ onFim, tema }) {
+  const ref = useRef(null);
+  const [naoHoje, setNaoHoje] = useState(false);
+  const fimRef = useRef(onFim); fimRef.current = onFim;
+  const naoHojeRef = useRef(false); naoHojeRef.current = naoHoje;
+  useEffect(() => {
+    const cv = ref.current; if (!cv) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { fimRef.current(false); return; }
+    const d = window.devicePixelRatio || 1, w = window.innerWidth, h = window.innerHeight;
+    cv.width = w * d; cv.height = h * d; const x = cv.getContext("2d"); x.scale(d, d);
+    const C = tema === "claro" ? "#0b84a5" : "#29d3ff", C2 = tema === "claro" ? "#3fb0d0" : "#1f8fbf", A = "#ffb547", OK = "#3ee08f";
+    const L = ["> NÚCLEO SGO", "> AUTENTICANDO OPERADOR", "> CARREGANDO PIs", "> SINCRONIZANDO CRONOGRAMAS", "> RECURSOS E ALOCAÇÕES", "> ORÇAMENTO × REALIZADO", "> VARREDURA DE ALERTAS", "> HUD PRONTO"];
+    const DUR = 2800, t0 = performance.now(); let raf;
+    const ease = (k, t) => Math.max(0, Math.min(1, (t - k) / 0.35));
+    const passo = (n) => {
+      const t = Math.min(1, (n - t0) / DUR), s = (n - t0) / 1000;
+      x.clearRect(0, 0, w, h);
+      const cx = w * 0.58, cy = h / 2, R = Math.min(w, h) * 0.22;
+      // reator
+      x.lineCap = "round";
+      [[1, 0], [0.8, 0.08], [0.6, 0.16], [0.4, 0.24]].forEach(([f, k], i) => {
+        const p = ease(k, Math.min(1, t * 1.2)); x.globalAlpha = p; x.strokeStyle = i % 2 ? C2 : C; x.lineWidth = i === 0 ? 3 : 2;
+        x.shadowColor = C; x.shadowBlur = 12;
+        const a = s * (i % 2 ? -1.8 : 2.4) + i; x.beginPath(); x.arc(cx, cy, R * f, a, a + Math.PI * 2 * p * 0.82); x.stroke();
+        for (let j = 0; j < 12; j++) { const b = a + (j / 12) * Math.PI * 2; x.beginPath(); x.moveTo(cx + Math.cos(b) * R * f * 1.04, cy + Math.sin(b) * R * f * 1.04); x.lineTo(cx + Math.cos(b) * R * f * 1.09, cy + Math.sin(b) * R * f * 1.09); x.stroke(); }
+      });
+      const pul = 0.75 + Math.sin(s * 9) * 0.25; x.globalAlpha = Math.min(1, t * 2);
+      const g = x.createRadialGradient(cx, cy, 0, cx, cy, R * 0.3); g.addColorStop(0, "#ffffff"); g.addColorStop(0.35, C); g.addColorStop(1, "rgba(0,0,0,0)");
+      x.fillStyle = g; x.beginPath(); x.arc(cx, cy, R * 0.3 * pul, 0, 7); x.fill();
+      x.shadowBlur = 0; x.globalAlpha = 1;
+      x.font = "600 15px ui-monospace,monospace"; x.fillStyle = C; x.textAlign = "center";
+      x.fillText(`J.A.R.V.I.S.  ${Math.round(t * 100)}%`, cx, cy + R * 1.25); x.textAlign = "left";
+      // log
+      x.font = "12px ui-monospace,monospace";
+      const X = Math.max(16, w * 0.06), Y = h / 2 - L.length * 11;
+      L.forEach((l, i) => {
+        const p = Math.min(1, t * 1.15) * L.length * 1.15 - i; if (p <= 0) return;
+        x.globalAlpha = Math.min(1, p); x.fillStyle = C; x.fillText(l.slice(0, Math.ceil(l.length * Math.min(1, p))), X, Y + i * 22);
+        if (p > 1) { x.fillStyle = l.includes("ALERTAS") ? A : OK; x.fillText(l.includes("ALERTAS") ? "[ ! ]" : "[ OK ]", X + 250, Y + i * 22); }
+      });
+      // varredura
+      x.globalAlpha = 0.1; x.fillStyle = C; x.fillRect(0, ((t * 3) % 1) * h, w, 10); x.globalAlpha = 1;
+      // painéis voando para as posições
+      if (t > 0.78) {
+        const p = (t - 0.78) / 0.22, q = 1 - Math.pow(1 - p, 3); x.globalAlpha = q; x.strokeStyle = C; x.lineWidth = 1.5;
+        const bw = w / 5 - 14, bh = 70;
+        for (let r = 0; r < 3; r++) for (let c = 0; c < 5; c++) { const tx = 8 + c * (bw + 12), ty = 110 + r * (bh + 10); x.strokeRect(cx + (tx - cx) * q - (bw * q) / 2 + (bw * q) / 2, cy + (ty - cy) * q, bw * q, bh * q); }
+        x.globalAlpha = 1;
+      }
+      if (t < 1) raf = requestAnimationFrame(passo); else fimRef.current(naoHojeRef.current);
+    };
+    raf = requestAnimationFrame(passo);
+    return () => cancelAnimationFrame(raf);
+  }, [tema]);
+  useEffect(() => { const k = (e) => (e.key === "Escape" || e.key === " ") && fimRef.current(naoHojeRef.current); document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, []);
+  return (
+    <div className="fixed inset-0 z-[80]" style={{ background: "var(--jv-fundo)" }} onClick={() => fimRef.current(naoHojeRef.current)}>
+      <canvas ref={ref} className="absolute inset-0 w-full h-full" aria-label="Inicializando o Jarvis" />
+      <div className="absolute bottom-5 right-5 flex items-center gap-3 text-[10px] tracking-widest text-[color:var(--jv-t4)]" onClick={(e) => e.stopPropagation()}>
+        <label className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={naoHoje} onChange={(e) => setNaoHoje(e.target.checked)} className="accent-[color:var(--jv-ac)]" /> NÃO MOSTRAR DE NOVO HOJE</label>
+        <button onClick={() => fimRef.current(naoHoje)} className="border border-[color:var(--jv-ac)] px-3 py-1 text-[color:var(--jv-t0)]">PULAR ›</button>
+      </div>
+    </div>
+  );
+}
+
+// ---- gráfico 2: radar de saúde (0–100, maior = melhor). Média do filtro + PI apontado pelo mouse
+const EIXOS_RADAR = ["PRAZO", "RITMO", "CUSTO", "HORAS", "OCORR."];
+const saudeDe = (c) => [c.fimAposPrazo ? 20 : c.finalizacao ? 100 : 60, c.ritmo === null ? 60 : Math.min(100, c.ritmo),
+  c.material === null || c.avanco === null ? 80 : Math.max(0, 100 - Math.max(0, c.material - c.avanco) * 2),
+  c.horas === null || c.avanco === null ? 80 : Math.max(0, 100 - Math.max(0, c.horas - c.avanco) * 2),
+  Math.max(0, 100 - (c.naoLidosOc + c.ocAprov) * 20)];
+function RadarSaude({ cartoes, foco, t }) {
+  const media = EIXOS_RADAR.map((_, i) => (cartoes.length ? cartoes.reduce((s, c) => s + saudeDe(c)[i], 0) / cartoes.length : 0));
+  const cx = 110, cy = 78, R = 58, pt = (i, v) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5; return [cx + Math.cos(a) * R * (v / 100) * t, cy + Math.sin(a) * R * (v / 100) * t]; };
+  const poli = (vs) => vs.map((v, i) => pt(i, v).join(",")).join(" ");
+  return (
+    <svg viewBox="0 0 220 160" className="w-full h-[150px]" role="img" aria-label="Radar de saúde dos PIs">
+      {[0.25, 0.5, 0.75, 1].map((k) => <polygon key={k} points={EIXOS_RADAR.map((_, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5; return `${cx + Math.cos(a) * R * k},${cy + Math.sin(a) * R * k}`; }).join(" ")} fill="none" style={{ stroke: "var(--jv-bd)" }} strokeWidth=".7" />)}
+      {EIXOS_RADAR.map((e, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5; return <text key={e} x={cx + Math.cos(a) * (R + 12)} y={cy + Math.sin(a) * (R + 12) + 3} textAnchor="middle" fontSize="7.5" style={{ fill: "var(--jv-t5)" }}>{e}</text>; })}
+      <polygon points={poli(media)} style={{ fill: "var(--jv-ac)", stroke: "var(--jv-ac)", filter: "drop-shadow(0 0 3px var(--jv-ac))" }} fillOpacity=".18" strokeWidth="1.4" />
+      {foco && <polygon points={poli(saudeDe(foco))} fill="#ffb547" fillOpacity=".15" stroke="#ffb547" strokeWidth="1.4" />}
+      <text x="4" y="10" fontSize="7.5" style={{ fill: "var(--jv-t4)" }}>— MÉDIA DO FILTRO</text>
+      {foco && <text x="4" y="20" fontSize="7.5" fill="#ffb547">— {foco.p.codigo}</text>}
+    </svg>
+  );
+}
+// ---- gráfico 3: tendência do avanço (fotos diárias das 7h) com projeção tracejada
+function TendenciaAvanco({ fotos, cartoes, foco }) {
+  const ids = foco ? [foco.p.id] : cartoes.map((c) => c.p.id);
+  const dias = Object.keys(fotos).sort().slice(-30);
+  const pts = dias.map((d) => { const vs = ids.map((id) => fotos[d]?.[id]).filter((v) => v !== null && v !== undefined); return vs.length ? vs.reduce((s, v) => s + Number(v), 0) / vs.length : null; });
+  const atual = foco ? foco.avanco : (cartoes.length ? cartoes.reduce((s, c) => s + (c.avanco || 0), 0) / cartoes.length : null);
+  const serie = [...pts, atual].map((v, i) => [i, v]).filter(([, v]) => v !== null);
+  const W = 220, H = 150, n = dias.length + 1 + 10, X = (i) => 10 + (i / Math.max(1, n - 1)) * (W - 20), Y = (v) => H - 14 - (v / 100) * (H - 30);
+  if (serie.length < 2) return <div className="h-[150px] flex items-center justify-center text-[10px] tracking-widest text-[color:var(--jv-t6)] text-center px-4">SEM HISTÓRICO SUFICIENTE · A FOTO DIÁRIA DO AVANÇO É TIRADA ÀS 7H</div>;
+  const ult = serie[serie.length - 1], ant = serie[Math.max(0, serie.length - 8)];
+  const incl = (ult[1] - ant[1]) / Math.max(1, ult[0] - ant[0]);
+  const proj = Math.min(100, ult[1] + incl * 10);
+  const linha = serie.map(([i, v]) => `${X(i)},${Y(v)}`).join(" ");
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[150px]" role="img" aria-label="Tendência do avanço">
+      {[0, 50, 100].map((v) => <g key={v}><line x1="10" x2={W - 10} y1={Y(v)} y2={Y(v)} style={{ stroke: "var(--jv-bd)" }} strokeWidth=".5" /><text x={W - 10} y={Y(v) - 2} textAnchor="end" fontSize="7" style={{ fill: "var(--jv-t6)" }}>{v}%</text></g>)}
+      <polygon points={`${X(serie[0][0])},${Y(0)} ${linha} ${X(ult[0])},${Y(0)}`} style={{ fill: "var(--jv-ac)" }} fillOpacity=".12" />
+      <polyline points={linha} fill="none" style={{ stroke: "var(--jv-ac)", filter: "drop-shadow(0 0 2px var(--jv-ac))" }} strokeWidth="1.6" />
+      <line x1={X(ult[0])} y1={Y(ult[1])} x2={X(ult[0] + 10)} y2={Y(proj)} stroke="#ffb547" strokeWidth="1.3" strokeDasharray="3 3" />
+      <text x="4" y="10" fontSize="7.5" style={{ fill: "var(--jv-t4)" }}>{foco ? foco.p.codigo : "MÉDIA DO FILTRO"} · {Math.round(ult[1])}% · PROJEÇÃO 10D {Math.round(proj)}%</text>
+    </svg>
+  );
+}
+
+function MiniMedidor({ rotulo, valor, valor2, max = 100, cor, sufixo = "%", perigo, t, dica }) {
   const vazio = valor === null || valor === undefined;
   const f = vazio ? 0 : Math.max(0, Math.min(1, (valor * t) / max));
-  const L = Math.PI * 15;
+  const f2 = valor2 === null || valor2 === undefined ? null : Math.max(0, Math.min(1, (valor2 * t) / max));
+  const L = Math.PI * 15, L2 = Math.PI * 11;
   const c = vazio ? JV.off : cor;
   return (
     <div className={`text-center py-0.5 ${perigo ? "jv-pisca" : ""}`} title={dica}>
       <svg viewBox="0 0 40 23" className="w-full block">
         <path d="M5 20 A15 15 0 0 1 35 20" fill="none" style={{ stroke: "var(--jv-trk)" }} strokeWidth="3.5" strokeLinecap="round" />
         <path d="M5 20 A15 15 0 0 1 35 20" fill="none" strokeWidth="3.5" strokeLinecap="round" strokeDasharray={`${L * f} ${L}`} style={{ stroke: c, filter: `drop-shadow(0 0 2px ${c})` }} />
+        {f2 !== null && <path d="M9 20 A11 11 0 0 1 31 20" fill="none" strokeWidth="1.6" strokeLinecap="round" strokeDasharray={`${L2 * f2} ${L2}`} style={{ stroke: "#ffb547" }} />}
       </svg>
-      <div className="text-[12px] font-semibold leading-none -mt-[11px] tabular-nums" style={{ color: c }}>{vazio ? "—" : `${Math.round(valor * t)}${sufixo}`}</div>
-      <div className="text-[8.5px] tracking-wide text-[color:var(--jv-t5)] mt-0.5 leading-none">{rotulo}</div>
+      <div className="jv-f3 font-semibold leading-none -mt-[.92em] tabular-nums" style={{ color: c }}>{vazio ? "—" : `${Math.round(valor * t)}${sufixo}`}</div>
+      <div className="jv-f5 tracking-wide text-[color:var(--jv-t5)] mt-0.5 leading-none">{rotulo}</div>
     </div>
   );
 }
@@ -357,15 +479,32 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
   const [buscaF, setBuscaF] = useState("");
   const [pagina, setPagina] = useState(0);
   // quantos PIs por tela e tema (claro/escuro), guardados por usuário neste navegador
-  const [porTela, setPorTela] = useState(20);
+  const [porTela, setPorTela] = useState(40);
+  // inicialização (não mostra de novo no mesmo dia se o usuário pediu), filtros rápidos, ordem manual (arrastar) e gráficos
+  const [boot, setBoot] = useState(() => { try { return localStorage.getItem(`contric:jarvis:${usuario?.id}:bootDia`) !== new Date().toLocaleDateString("sv-SE"); } catch { return true; } });
+  const fimBoot = (naoHoje) => { if (naoHoje) { try { localStorage.setItem(`${chave}:bootDia`, new Date().toLocaleDateString("sv-SE")); } catch { /* ignora */ } } setBoot(false); };
+  const [rapidos, setRapidos] = useState([]); // noRitmo | foraRitmo | atrasadas | ocNaoLidas
+  const alternarRapido = (k) => { setRapidos((r) => (r.includes(k) ? r.filter((x) => x !== k) : [...r.filter((x) => !(k === "noRitmo" && x === "foraRitmo") && !(k === "foraRitmo" && x === "noRitmo")), k])); setPagina(0); };
+  const [ordem, setOrdem] = useState([]);
+  const [arrastando, setArrastando] = useState(null);
+  // tamanho dos quadros ajustado à mão: { [id do PI]: { w: colunas de 12, h: altura mínima em px } }
+  const [tamanhos, setTamanhos] = useState({});
+  const tamanhosRef = useRef(tamanhos); tamanhosRef.current = tamanhos;
+  const gradeRef = useRef(null);
+  const redimRef = useRef({ ativo: false, fim: 0 }); // evita arrastar/abrir o PI ao soltar a borda
+  const [foco, setFoco] = useState(null);
+  const [verGraficos, setVerGraficos] = useState(true);
   const [tema, setTema] = useState("escuro");
   useEffect(() => {
     try {
       const n = Number(localStorage.getItem(`${chave}:porTela`)); if (OPCOES_POR_TELA.includes(n)) setPorTela(n);
       const tm = localStorage.getItem(`${chave}:tema`); if (tm === "claro" || tm === "escuro") setTema(tm);
+      const od = JSON.parse(localStorage.getItem(`${chave}:ordem`) || "[]"); if (Array.isArray(od)) setOrdem(od);
+      const tq = JSON.parse(localStorage.getItem(`${chave}:tamanhos`) || "{}"); if (tq && typeof tq === "object" && !Array.isArray(tq)) setTamanhos(tq);
+      if (localStorage.getItem(`${chave}:graficos`) === "0") setVerGraficos(false);
     } catch { /* sem armazenamento */ }
   }, [chave]);
-  useEffect(() => { const esc = (e) => e.key === "Escape" && (filtroAberto ? setFiltroAberto(false) : onFechar()); document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, [filtroAberto, onFechar]);
+  useEffect(() => { if (boot) return; const esc = (e) => e.key === "Escape" && (filtroAberto ? setFiltroAberto(false) : onFechar()); document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, [filtroAberto, onFechar, boot]);
 
   // contrato: só o PI Pai (consolidado das obras)
   const visiveis = new Set(pis.map((p) => p.id));
@@ -388,11 +527,11 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
     const ets = doPi(etapas);
     const macros = ets.filter((e) => !e.parent_etapa_id);
     const pct = (e) => (e.status === "concluida" ? 100 : Math.min(100, Number(e.percentual) || 0));
-    const avanco = macros.length ? Math.round(macros.reduce((s, e) => s + pct(e), 0) / macros.length) : null;
+    const avanco = avancoPonderado(ets);
     // ritmo: avanço real ÷ previsto para hoje
     const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
     const comDatas = macros.filter((e) => e.data_prevista_inicio && e.data_prevista_fim);
-    const plan = comDatas.length ? comDatas.reduce((s, e) => { const i = new Date(`${e.data_prevista_inicio}T00:00:00`), f = new Date(`${e.data_prevista_fim}T23:59:59`); return s + Math.max(0, Math.min(1, (hoje - i) / Math.max(1, f - i))) * 100; }, 0) / comDatas.length : null;
+    const planP = previstoPonderado(ets); const plan = planP === null ? null : planP;
     const ritmo = plan !== null && plan >= 0.5 && avanco !== null ? Math.round((avanco / plan) * 100) : null;
     // consumo (realizado ÷ orçado) — horas somam os lançamentos
     const itens = doPi(orc);
@@ -417,19 +556,66 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
       + oc.filter((o) => o.status === "pendente").length + solic.filter((s) => idsEt.has(s.etapa_id) && String(s.status || "").startsWith("pendente")).length;
     // alerta (triângulo): RDO/ocorrência em aprovação ou com PDF não aberto por mim (últimos 30 dias)
     const rdoAprov = rd.filter((r) => r.status === "pendente").length, ocAprov = oc.filter((o) => o.status === "pendente").length;
+    const naoLidosOc = oc.filter((x) => x.pdf_path && !lidosSet.has(x.pdf_path) && recente(x.created_at) && x.status !== "rejeitada").length;
     const naoLidos = [...rd, ...oc].filter((x) => x.pdf_path && !lidosSet.has(x.pdf_path) && recente(x.created_at || x.data) && !["rejeitado", "rejeitada"].includes(x.status)).length;
     const ontemV = diaFoto ? fotos[diaFoto]?.[p.id] ?? null : null;
     const perigo = { ritmo: ritmo !== null && ritmo < 80, material: material !== null && avanco !== null && material > avanco,
       horas: horas !== null && avanco !== null && horas > avanco, atrasadas: atrasadas > 0, fim: fimAposPrazo, pend: pend > 0, med: medVencida };
     const qtdPerigo = Object.values(perigo).filter(Boolean).length;
     return { p, obras: filhos.length, avanco, ritmo, plan: plan === null ? null : Math.round(plan), ontem: ontemV, material, horas, atrasadas, prazo, finalizacao, fimAposPrazo,
-      med20: med20.length, medValor: med20.reduce((s, e) => s + Number(e.medicao_valor || 0), 0), pend, perigo, qtdPerigo, rdoAprov, ocAprov, naoLidos };
+      med20: med20.length, medValor: med20.reduce((s, e) => s + Number(e.medicao_valor || 0), 0), pend, perigo, qtdPerigo, rdoAprov, ocAprov, naoLidos, naoLidosOc };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }).sort((a, b) => b.qtdPerigo - a.qtdPerigo || String(a.p.codigo).localeCompare(String(b.p.codigo), "pt-BR", { numeric: true })), [candidatos.map((p) => p.id).join(","), etapas, orc, apont, rdos, ocs, solic, lidosSet, categorias, diaFoto]);
 
-  const paginas = Math.max(1, Math.ceil(cartoes.length / porTela));
+  // ordem manual (arrastar e soltar), guardada por usuário; PIs novos entram no fim pela ordem automática
+  const ordenados = useMemo(() => {
+    if (!ordem.length) return cartoes;
+    const pos = new Map(ordem.map((id, i) => [id, i]));
+    return [...cartoes].sort((a, b) => (pos.has(a.p.id) ? pos.get(a.p.id) : 1e6 + cartoes.indexOf(a)) - (pos.has(b.p.id) ? pos.get(b.p.id) : 1e6 + cartoes.indexOf(b)));
+  }, [cartoes, ordem]);
+  const FILTROS_RAPIDOS = [
+    ["noRitmo", "NO RITMO", (c) => c.ritmo !== null && c.ritmo >= 95],
+    ["foraRitmo", "FORA DO RITMO", (c) => c.ritmo !== null && c.ritmo < 95],
+    ["atrasadas", "ETAPAS ATRASADAS", (c) => c.atrasadas > 0],
+    ["ocNaoLidas", "OCORRÊNCIAS NÃO LIDAS", (c) => c.naoLidosOc > 0],
+  ];
+  const filtrados = ordenados.filter((c) => rapidos.every((k) => FILTROS_RAPIDOS.find((f) => f[0] === k)[2](c)));
+  const soltar = (alvoId) => {
+    if (!arrastando || arrastando === alvoId) return;
+    const ids = ordenados.map((c) => c.p.id).filter((id) => id !== arrastando);
+    ids.splice(ids.indexOf(alvoId), 0, arrastando);
+    setOrdem(ids); setArrastando(null);
+    try { localStorage.setItem(`${chave}:ordem`, JSON.stringify(ids)); } catch { /* ignora */ }
+  };
+  // puxar uma borda ou canto do quadro (dx/dy: -1, 0 ou 1 = lado puxado); a largura encaixa em 12 colunas
+  const iniciarRedim = (e, id, dx, dy) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const alca = e.currentTarget, r = alca.parentElement.getBoundingClientRect();
+    const coluna = (gradeRef.current.clientWidth + 8) / 12, x0 = e.clientX, y0 = e.clientY;
+    redimRef.current.ativo = true;
+    try { alca.setPointerCapture(e.pointerId); } catch { /* segue sem captura */ }
+    const mover = (ev) => setTamanhos((s) => {
+      const n = { ...(s[id] || {}) };
+      if (dx) n.w = Math.max(2, Math.min(12, Math.round((r.width + 8 + (ev.clientX - x0) * dx) / coluna)));
+      if (dy) n.h = Math.max(80, Math.min(900, Math.round((r.height + (ev.clientY - y0) * dy) / 10) * 10));
+      return { ...s, [id]: n };
+    });
+    const soltarAlca = () => {
+      window.removeEventListener("pointermove", mover); window.removeEventListener("pointerup", soltarAlca); window.removeEventListener("pointercancel", soltarAlca);
+      redimRef.current = { ativo: false, fim: Date.now() };
+      setTimeout(() => { try { localStorage.setItem(`${chave}:tamanhos`, JSON.stringify(tamanhosRef.current)); } catch { /* ignora */ } }, 50);
+    };
+    window.addEventListener("pointermove", mover); window.addEventListener("pointerup", soltarAlca); window.addEventListener("pointercancel", soltarAlca);
+  };
+  // volta tamanhos e ordem ao padrão (4 por linha, alertas primeiro)
+  const restaurarLayout = () => { setOrdem([]); setTamanhos({}); try { localStorage.removeItem(`${chave}:ordem`); localStorage.removeItem(`${chave}:tamanhos`); } catch { /* ignora */ } };
+  const paginas = Math.max(1, Math.ceil(filtrados.length / porTela));
   const pag = Math.min(pagina, paginas - 1);
-  const daPagina = cartoes.slice(pag * porTela, pag * porTela + porTela);
+  const daPagina = filtrados.slice(pag * porTela, pag * porTela + porTela);
+  const ticker = cartoes.flatMap((c) => [c.perigo.atrasadas && `${c.p.codigo} · ${c.atrasadas} ETAPA(S) ATRASADA(S)`, c.perigo.ritmo && `${c.p.codigo} · RITMO ${c.ritmo}%`,
+    c.perigo.fim && `${c.p.codigo} · FIM PREVISTO APÓS O PRAZO`, c.perigo.med && `${c.p.codigo} · MEDIÇÃO VENCIDA`, c.naoLidosOc && `${c.p.codigo} · ${c.naoLidosOc} OCORRÊNCIA(S) NÃO LIDA(S)`,
+    c.perigo.material && `${c.p.codigo} · MATERIAL ${c.material}% > AVANÇO`, c.perigo.horas && `${c.p.codigo} · HORAS ${c.horas}% > AVANÇO`].filter(Boolean));
   const t = useAnimacaoJarvis(`${pag}|${daPagina.map((c) => c.p.id).join(",")}|${etapasBrutas.length}|${orc.length}`);
   const totalAlertas = cartoes.filter((c) => c.qtdPerigo > 0).length;
   const ritmos = cartoes.map((c) => c.ritmo).filter((r) => r !== null);
@@ -443,18 +629,33 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
   return (
     <div className="fixed inset-0 z-[70] overflow-y-auto text-[color:var(--jv-t)] font-mono jarvis"
       style={{ background: "var(--jv-fundo)", ...TEMAS_JV[tema] }}>
+      {boot && <JarvisBoot tema={tema} onFim={fimBoot} />}
       <style>{`
         .jarvis{background-image:repeating-linear-gradient(0deg,var(--jv-scan) 0 1px,transparent 1px 3px)}
+        .jv-hex{position:fixed;inset:0;pointer-events:none;opacity:.07;background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2756%27 height=%2798%27%3E%3Cpath d=%27M28 0L56 16v33L28 65 0 49V16zM28 65v33%27 fill=%27none%27 stroke=%27%2329d3ff%27 stroke-width=%271%27/%3E%3C/svg%3E")}
+        .jv-tk{display:inline-block;white-space:nowrap;padding-left:100%;animation:jvtk linear infinite}
+        @keyframes jvtk{to{transform:translateX(-100%)}}
+        .jv-arr{opacity:.35;outline:1px dashed var(--jv-ac)}.jv-alvo{box-shadow:inset 3px 0 0 var(--jv-ac)}
         .jv-c{position:relative;border:1px solid var(--jv-bd);background:var(--jv-card)}
         .jv-c:before,.jv-c:after{content:"";position:absolute;width:9px;height:9px;border-color:var(--jv-ac);border-style:solid}
         .jv-c:before{top:-1px;left:-1px;border-width:1px 0 0 1px}.jv-c:after{bottom:-1px;right:-1px;border-width:0 1px 1px 0}
+        .jv-grade{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+        .jv-q{container-type:inline-size;min-width:0;display:flex}
+        .jv-f1{font-size:clamp(14px,4.3cqw,32px)}.jv-f2{font-size:clamp(12px,3.5cqw,26px)}.jv-f3{font-size:clamp(10px,3.2cqw,26px)}.jv-f4{font-size:clamp(9.5px,2.7cqw,20px)}.jv-f5{font-size:clamp(8px,2.3cqw,17px)}
+        .jv-ok{border-color:transparent;border-radius:8px}.jv-ok:before,.jv-ok:after{display:none}
+        .jv-aro{position:absolute;inset:-1px;border:clamp(4px,1.4cqw,9px) solid #3ee08f;border-radius:8px;filter:drop-shadow(0 0 3px #3ee08f);pointer-events:none}
+        .jv-h{display:none;position:absolute;z-index:3;touch-action:none}
+        @media (min-width:640px){.jv-grade{grid-template-columns:repeat(2,minmax(0,1fr))}}
+        @media (min-width:1024px){.jv-grade{grid-template-columns:repeat(12,minmax(0,1fr))}.jv-q{grid-column:span var(--w);min-height:var(--h)}.jv-h{display:block}}
+        .jv-q:hover .jv-canto{border-color:var(--jv-ac)}
         .jv-pisca{animation:jvp 1s steps(2,start) infinite}
         @keyframes jvp{50%{background:rgba(255,40,60,.28);box-shadow:inset 0 0 0 1px #ff4d5e}}
         .jv-gira{transform-origin:26px 26px;animation:jvg 8s linear infinite}.jv-gira2{transform-origin:26px 26px;animation:jvg 5s linear infinite reverse}
         @keyframes jvg{to{transform:rotate(360deg)}}
         .jv-k{clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%)}
-        @media (prefers-reduced-motion: reduce){.jv-pisca,.jv-gira,.jv-gira2{animation:none}}
+        @media (prefers-reduced-motion: reduce){.jv-pisca,.jv-gira,.jv-gira2,.jv-tk{animation:none}}
       `}</style>
+      <div className="jv-hex" aria-hidden="true" />
       <div className="max-w-[1900px] mx-auto p-3 md:p-5">
         {/* cabeçalho HUD */}
         <div className="flex flex-wrap items-center gap-3 mb-3">
@@ -469,7 +670,7 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
             <div className="text-[10px] tracking-[0.2em] text-[color:var(--jv-t4)]">COCKPIT DE OBRAS · {agora.toLocaleDateString("pt-BR")} {agora.toLocaleTimeString("pt-BR")}</div>
           </div>
           <div className="flex flex-wrap gap-1.5 ml-auto">
-            <div className="jv-k border border-[color:var(--jv-bd)] px-3 py-1 text-[10px] tracking-wider text-[color:var(--jv-t2)]">PIs <b className="text-[13px] text-[color:var(--jv-t0)] font-semibold">{cartoes.length}</b></div>
+            <div className="jv-k border border-[color:var(--jv-bd)] px-3 py-1 text-[10px] tracking-wider text-[color:var(--jv-t2)]">PIs <b className="text-[13px] text-[color:var(--jv-t0)] font-semibold">{Math.round(filtrados.length * Math.min(1, t * 1.5))}</b></div>
             <div className={`jv-k border border-[color:var(--jv-bd)] px-3 py-1 text-[10px] tracking-wider text-[color:var(--jv-t2)] ${totalAlertas ? "jv-pisca" : ""}`}>EM ALERTA <b className="text-[13px] font-semibold" style={{ color: totalAlertas ? JV.ru : JV.bom }}>{totalAlertas}</b></div>
             <div className="jv-k border border-[color:var(--jv-bd)] px-3 py-1 text-[10px] tracking-wider text-[color:var(--jv-t2)]">RITMO MÉDIO <b className="text-[13px] text-[color:var(--jv-t0)] font-semibold">{ritmoMedio === null ? "—" : `${ritmoMedio}%`}</b></div>
             <button onClick={() => { const n = tema === "escuro" ? "claro" : "escuro"; setTema(n); try { localStorage.setItem(`${chave}:tema`, n); } catch { /* ignora */ } }}
@@ -499,7 +700,7 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
                       <input type="checkbox" checked={marcado(p.id)} onChange={() => alternar(p.id)} className="accent-[color:var(--jv-ac)]" />
                       <span className="text-[color:var(--jv-ac)]">{p.codigo}</span>
                       <span className="truncate text-[color:var(--jv-t3)]">{p.cliente}</span>
-                      <span className="ml-auto text-[9px] text-[color:var(--jv-t5)]">{(STATUS_PI[p.status] || p.status || "").toUpperCase()}</span>
+                      <span className="ml-auto text-[9px] text-[color:var(--jv-t5)]">{rotuloStatusPi(p).toUpperCase()}</span>
                     </label>
                   ))}
                 </div>
@@ -507,7 +708,15 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
               </div>
             )}
           </div>
-          <span className="hidden sm:inline"><span style={{color:"#ff4d5e"}}>●</span> EM ALERTA</span><span className="hidden sm:inline text-[#ffb547]">▲ RDO/OCORRÊNCIA NÃO LIDO OU EM APROVAÇÃO</span>
+          {FILTROS_RAPIDOS.map(([k, l, fn]) => (
+            <button key={k} onClick={() => alternarRapido(k)} aria-pressed={rapidos.includes(k)}
+              className={`border px-2 py-1 ${rapidos.includes(k) ? "border-[color:var(--jv-ac)] bg-[color:var(--jv-hv)] text-[color:var(--jv-t0)]" : "border-[color:var(--jv-bd)] text-[color:var(--jv-t2)] hover:border-[color:var(--jv-ac)]"}`}>
+              {l} ({ordenados.filter(fn).length})
+            </button>
+          ))}
+          <button onClick={restaurarLayout} className="border border-[color:var(--jv-bd)] px-2 py-1 hover:border-[color:var(--jv-ac)]" title="Voltar ao padrão: 4 PIs por linha, tamanho igual e ordem automática (alertas primeiro)">↺ RESTAURAR LAYOUT</button>
+          <button onClick={() => { const v = !verGraficos; setVerGraficos(v); try { localStorage.setItem(`${chave}:graficos`, v ? "1" : "0"); } catch { /* ignora */ } }} className="border border-[color:var(--jv-bd)] px-2 py-1 hover:border-[color:var(--jv-ac)]">{verGraficos ? "▴ OCULTAR GRÁFICOS" : "▾ GRÁFICOS"}</button>
+          <span className="hidden 2xl:inline"><span style={{color:"#ff4d5e"}}>●</span> EM ALERTA</span><span className="hidden 2xl:inline text-[#ffb547]">▲ NÃO LIDO / EM APROVAÇÃO</span>
           <div className="flex items-center gap-1 ml-auto">
             <span>PÁG</span>
             <button onClick={() => setPagina(Math.max(0, pag - 1))} disabled={pag === 0} className="border border-[color:var(--jv-bd)] px-2 py-0.5 disabled:opacity-30">‹</button>
@@ -524,25 +733,44 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
           </div>
         </div>
 
+        {verGraficos && cartoes.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mb-3">
+            <div className="jv-c px-2 pt-1"><div className="text-[9px] tracking-widest text-[color:var(--jv-t4)]">RADAR DE SAÚDE {foco ? `· ${foco.p.codigo}` : "· PASSE O MOUSE NUM PI"}</div><RadarSaude cartoes={filtrados} foco={foco} t={t} /></div>
+            <div className="jv-c px-2 pt-1"><div className="text-[9px] tracking-widest text-[color:var(--jv-t4)]">TENDÊNCIA DO AVANÇO (30 DIAS)</div><TendenciaAvanco fotos={fotos} cartoes={filtrados} foco={foco} /></div>
+          </div>
+        )}
+        {cartoes.length > 0 && filtrados.length === 0 && <div className="jv-c p-6 text-center text-[11px] tracking-widest text-[color:var(--jv-t4)]">NENHUM PI NOS FILTROS SELECIONADOS</div>}
         {cartoes.length === 0 && <div className="jv-c p-8 text-center text-[12px] tracking-widest text-[color:var(--jv-t4)]">NENHUM PI NO FILTRO · ABRA O FILTRO E SELECIONE AS OBRAS</div>}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2">
+        <div ref={gradeRef} className="jv-grade">
           {daPagina.map((c) => {
             const triangulo = c.rdoAprov + c.ocAprov + c.naoLidos > 0;
             const dicaTri = [c.rdoAprov && `${c.rdoAprov} RDO em aprovação`, c.ocAprov && `${c.ocAprov} ocorrência(s) em aprovação`, c.naoLidos && `${c.naoLidos} RDO/ocorrência não lido(s) (30 dias)`].filter(Boolean).join(" · ");
+            const concluido = c.avanco >= 100 || statusDoPi(c.p) === "concluido";
+            const tam = tamanhos[c.p.id] || {};
             return (
-              <Link key={c.p.id} href={`/pi?id=${c.p.id}`} onClick={onFechar} className="jv-c block px-2 pt-1.5 pb-1.5 hover:bg-[color:var(--jv-cardh)] transition-colors">
-                <div className="flex items-center gap-1.5 text-[11px] mb-0.5 min-w-0">
-                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: c.qtdPerigo ? JV.ru : JV.bom, boxShadow: `0 0 6px ${c.qtdPerigo ? JV.ru : JV.bom}` }} />
-                  <span className="text-[color:var(--jv-ac)] font-semibold shrink-0">{c.p.codigo}</span>
-                  <span className="truncate text-[10px] text-[color:var(--jv-t3)]">{c.p.cliente}{c.obras ? ` · ${c.obras} OBRAS` : c.p.projeto ? ` · ${c.p.projeto}` : ""}</span>
+              <Link key={c.p.id} href={`/pi?id=${c.p.id}`} draggable style={{ "--w": tam.w || 3, "--h": tam.h ? `${tam.h}px` : "0px" }}
+                onClick={(e) => { if (redimRef.current.ativo || Date.now() - redimRef.current.fim < 300) { e.preventDefault(); return; } onFechar(); }}
+                onDragStart={(e) => { if (redimRef.current.ativo) { e.preventDefault(); return; } setArrastando(c.p.id); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", c.p.id); } catch { /* ignora */ } }}
+                onDragEnd={() => setArrastando(null)} onDragOver={(e) => { if (arrastando) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); soltar(c.p.id); }}
+                onMouseEnter={() => setFoco(c)} onMouseLeave={() => setFoco(null)} title="Arraste para reorganizar · puxe as bordas para redimensionar · clique para abrir"
+                className={`jv-c jv-q ${concluido ? "jv-ok" : ""} hover:bg-[color:var(--jv-cardh)] transition-colors cursor-grab active:cursor-grabbing ${arrastando === c.p.id ? "jv-arr" : ""} ${arrastando && arrastando !== c.p.id ? "jv-alvo" : ""}`}>
+                {concluido && <span className="jv-aro" role="img" aria-label="PI concluído ou com avanço de 100%" />}
+                <div className="flex-1 min-w-0 flex flex-col justify-between gap-1" style={{ padding: concluido ? "calc(clamp(4px, 1.4cqw, 9px) + 5px)" : "6px 8px" }}>
+                <div className="font-bold leading-tight">
+                <div className="flex items-start gap-1.5 min-w-0 jv-f1">
+                  <span className="w-[.45em] h-[.45em] mt-[.4em] rounded-full shrink-0" style={{ background: c.qtdPerigo ? JV.ru : JV.bom, boxShadow: `0 0 6px ${c.qtdPerigo ? JV.ru : JV.bom}` }} />
+                  <span className="text-[color:var(--jv-ac)] shrink-0">{c.p.codigo}</span>
+                  <span className="ml-auto min-w-0 text-right break-words text-[color:var(--jv-t0)]">{c.p.cliente || "—"}</span>
                   {triangulo && (
-                    <span className="ml-auto shrink-0 jv-pisca rounded px-0.5" title={dicaTri} aria-label={dicaTri}>
-                      <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true"><path d="M12 3 L22 20 H2 Z" fill="#ffb547" stroke="#ffb547" strokeWidth="1.5" strokeLinejoin="round" style={{ filter: "drop-shadow(0 0 4px #ffb547)" }} /><rect x="11" y="9" width="2" height="6" fill="#020b14" /><rect x="11" y="16.5" width="2" height="2" fill="#020b14" /></svg>
+                    <span className="shrink-0 jv-pisca rounded px-0.5" title={dicaTri} role="img" aria-label={dicaTri}>
+                      <svg viewBox="0 0 24 24" className="w-[1.15em] h-[1.15em]" aria-hidden="true"><path d="M12 3 L22 20 H2 Z" fill="#ffb547" stroke="#ffb547" strokeWidth="1.5" strokeLinejoin="round" style={{ filter: "drop-shadow(0 0 4px #ffb547)" }} /><rect x="11" y="9" width="2" height="6" fill="#020b14" /><rect x="11" y="16.5" width="2" height="2" fill="#020b14" /></svg>
                     </span>
                   )}
                 </div>
+                <div className="jv-f2 mt-0.5 break-words text-[color:var(--jv-t0)]">{[c.p.projeto, c.obras && `${c.obras} OBRAS`].filter(Boolean).join(" · ") || "—"}</div>
+                </div>
                 <div className="grid grid-cols-6 gap-0.5">
-                  <MiniMedidor rotulo="AVANÇO" valor={c.avanco} cor={JV.ok} t={t} dica="Avanço físico (média das macro-etapas)" />
+                  <MiniMedidor rotulo="AVANÇO" valor={c.avanco} valor2={c.plan} cor={JV.ok} t={t} dica={`Avanço físico real (arco externo)${c.plan !== null ? ` × previsto para hoje ${c.plan}% (arco interno âmbar)` : ""}`} />
                   <MiniMedidor rotulo="RITMO" valor={c.ritmo} max={150} t={t} perigo={c.perigo.ritmo}
                     cor={c.ritmo === null ? JV.off : c.ritmo >= 95 ? JV.bom : c.ritmo >= 80 ? JV.at : JV.ru} dica={c.plan === null ? "Cronograma sem datas" : `Previsto hoje ${c.plan}%`} />
                   <MiniMedidor rotulo="ONTEM" valor={c.ontem} cor={JV.ok} t={t}
@@ -553,18 +781,29 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
                     cor={c.horas !== null && c.avanco !== null && c.horas > c.avanco ? JV.ru : JV.bom} dica="Consumo de horas (realizado ÷ orçado)" />
                   <MiniMedidor rotulo="ATRAS." valor={c.atrasadas} max={Math.max(5, c.atrasadas)} sufixo="" t={t} perigo={c.perigo.atrasadas} cor={c.atrasadas ? JV.ru : JV.bom} dica="Etapas atrasadas" />
                 </div>
-                <div className="grid grid-cols-4 gap-0.5 mt-1 text-[8.5px] tracking-wide text-[color:var(--jv-t5)] leading-tight">
-                  <div className="px-0.5">PRAZO<span className="block text-[10px] text-[color:var(--jv-t0)]">{dataBR(c.prazo)}</span></div>
-                  <div className={`px-0.5 ${c.perigo.fim ? "jv-pisca" : ""}`}>FIM PREV<span className="block text-[10px]" style={{ color: c.perigo.fim ? "#ff6b78" : "var(--jv-t0)" }}>{dataBR(c.finalizacao)}</span></div>
-                  <div className={`px-0.5 ${c.perigo.med ? "jv-pisca" : ""}`} title={verValores && c.medValor ? `R$ ${c.medValor.toLocaleString("pt-BR")}` : undefined}>MED {PRAZOS.medicoes}D<span className="block text-[10px] text-[color:var(--jv-t0)]">{c.med20}</span></div>
-                  <div className={`px-0.5 ${c.perigo.pend ? "jv-pisca" : ""}`}>PEND<span className="block text-[10px]" style={{ color: c.pend ? "#ff6b78" : "var(--jv-t0)" }}>{c.pend}</span></div>
+                <div className="grid grid-cols-4 gap-0.5 jv-f5 tracking-wide text-[color:var(--jv-t5)] leading-tight">
+                  <div className="px-0.5">PRAZO<span className="block jv-f4 text-[color:var(--jv-t0)]">{dataBR(c.prazo)}</span></div>
+                  <div className={`px-0.5 ${c.perigo.fim ? "jv-pisca" : ""}`}>FIM PREV<span className="block jv-f4" style={{ color: c.perigo.fim ? "#ff6b78" : "var(--jv-t0)" }}>{dataBR(c.finalizacao)}</span></div>
+                  <div className={`px-0.5 ${c.perigo.med ? "jv-pisca" : ""}`} title={verValores && c.medValor ? `R$ ${c.medValor.toLocaleString("pt-BR")}` : undefined}>MED {PRAZOS.medicoes}D<span className="block jv-f4 text-[color:var(--jv-t0)]">{c.med20}</span></div>
+                  <div className={`px-0.5 ${c.perigo.pend ? "jv-pisca" : ""}`}>PEND<span className="block jv-f4" style={{ color: c.pend ? "#ff6b78" : "var(--jv-t0)" }}>{c.pend}</span></div>
                 </div>
+                </div>
+                {ALCAS_JV.map(([dx, dy, estilo]) => (
+                  <span key={`${dx}${dy}`} aria-hidden="true" className="jv-h" style={estilo} onPointerDown={(e) => iniciarRedim(e, c.p.id, dx, dy)}>
+                    {dx === 1 && dy === 1 && <span className="jv-canto absolute right-[3px] bottom-[3px] w-2 h-2 border-r-2 border-b-2 border-[color:var(--jv-bd)]" />}
+                  </span>
+                ))}
               </Link>
             );
           })}
         </div>
-        <div className="mt-3 text-[9px] tracking-wider text-[color:var(--jv-t6)]">CLIQUE NUM PI PARA ABRIR A PÁGINA DELE · ESC PARA SAIR · PISCANDO = FORA DO NORMAL (RITMO &lt; 80%, CONSUMO ACIMA DO AVANÇO, ETAPA ATRASADA, FIM APÓS O PRAZO, MEDIÇÃO VENCIDA, PENDÊNCIA)</div>
+        <div className="mt-3 text-[9px] tracking-wider text-[color:var(--jv-t6)] mb-8">CLIQUE NUM PI PARA ABRIR · ARRASTE PARA REORGANIZAR · PUXE AS BORDAS PARA REDIMENSIONAR · CONTORNO VERDE = CONCLUÍDO · ESC PARA SAIR · PISCANDO = FORA DO NORMAL (RITMO &lt; 80%, CONSUMO ACIMA DO AVANÇO, ETAPA ATRASADA, FIM APÓS O PRAZO, MEDIÇÃO VENCIDA, PENDÊNCIA)</div>
       </div>
+      {ticker.length > 0 && (
+        <div className="fixed bottom-0 inset-x-0 z-[71] overflow-hidden border-t border-[color:var(--jv-bd)] bg-[color:var(--jv-pop)] text-[10px] tracking-widest py-1" aria-label="Alertas">
+          <span className="jv-tk" style={{ animationDuration: `${Math.max(25, ticker.length * 5)}s` }}>{ticker.map((x, i) => <span key={i} className="mr-10"><span style={{ color: "#ff4d5e" }}>▲</span> <span className="text-[color:var(--jv-t2)]">{x}</span></span>)}</span>
+        </div>
+      )}
     </div>
   );
 }
