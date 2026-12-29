@@ -299,6 +299,11 @@ const TEMAS_JV = {
     "--jv-t3": "#2a5a78", "--jv-t4": "#0b7ea6", "--jv-t5": "#4b7a96", "--jv-t6": "#6d8ea3", "--jv-ac": "#0b84a5", "--jv-ac2": "#3fb0d0", "--jv-bd": "#b9d6e6",
     "--jv-trk": "#d7e7f0", "--jv-hv": "#dff0f8", "--jv-pop": "#ffffff", "--jv-off": "#b6c8d4", "--jv-card": "rgba(255,255,255,.85)", "--jv-cardh": "rgba(223,240,248,.95)", "--jv-scan": "rgba(11,132,165,.03)" },
 };
+// indicadores que podem aparecer no quadro de cada PI (Jarvis → INDICADORES)
+const INDICADORES_JV = [["avanco", "AVANÇO"], ["ritmo", "RITMO"], ["ontem", "ONTEM"], ["material", "MATERIAL"], ["horas", "HORAS"], ["atrasadas", "ETAPAS ATRASADAS"]];
+const TODOS_IND = INDICADORES_JV.map(([k]) => k);
+// largura de cada medidor (% do quadro) conforme a quantidade mostrada: menos indicadores = medidores maiores
+const LARGURA_MEDIDOR = { 1: 36, 2: 32, 3: 28, 4: 23, 5: 19, 6: 16 };
 // bordas e cantos que redimensionam o quadro do PI no Jarvis: [lado x, lado y, posição]
 const ALCAS_JV = [
   [0, -1, { top: -4, left: 10, right: 10, height: 8, cursor: "ns-resize" }], [0, 1, { bottom: -4, left: 10, right: 10, height: 8, cursor: "ns-resize" }],
@@ -451,8 +456,8 @@ function MiniMedidor({ rotulo, valor, valor2, max = 100, cor, sufixo = "%", peri
         <path d="M5 20 A15 15 0 0 1 35 20" fill="none" strokeWidth="3.5" strokeLinecap="round" strokeDasharray={`${L * f} ${L}`} style={{ stroke: c, filter: `drop-shadow(0 0 2px ${c})` }} />
         {f2 !== null && <path d="M9 20 A11 11 0 0 1 31 20" fill="none" strokeWidth="1.6" strokeLinecap="round" strokeDasharray={`${L2 * f2} ${L2}`} style={{ stroke: "#ffb547" }} />}
       </svg>
-      <div className="jv-f3 font-semibold leading-none -mt-[.92em] tabular-nums" style={{ color: c }}>{vazio ? "—" : `${Math.round(valor * t)}${sufixo}`}</div>
-      <div className="jv-f5 tracking-wide text-[color:var(--jv-t5)] mt-0.5 leading-none">{rotulo}</div>
+      <div className="jv-g1 font-semibold leading-none -mt-[.92em] tabular-nums" style={{ color: c }}>{vazio ? "—" : `${Math.round(valor * t)}${sufixo}`}</div>
+      <div className="jv-g2 tracking-wide text-[color:var(--jv-t5)] mt-0.5 leading-none">{rotulo}</div>
     </div>
   );
 }
@@ -492,6 +497,12 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
   const tamanhosRef = useRef(tamanhos); tamanhosRef.current = tamanhos;
   const gradeRef = useRef(null);
   const redimRef = useRef({ ativo: false, fim: 0 }); // evita arrastar/abrir o PI ao soltar a borda
+  // indicadores mostrados nos quadros (valem para todos os PIs)
+  const [indicadores, setIndicadores] = useState(TODOS_IND);
+  const [indAberto, setIndAberto] = useState(false);
+  const salvarInd = (l) => { setIndicadores(l); try { localStorage.setItem(`${chave}:indicadores`, JSON.stringify(l)); } catch { /* ignora */ } };
+  const mostra = (k) => indicadores.includes(k);
+  const larguraMed = LARGURA_MEDIDOR[indicadores.length] || 16;
   const [foco, setFoco] = useState(null);
   const [verGraficos, setVerGraficos] = useState(true);
   const [tema, setTema] = useState("escuro");
@@ -500,11 +511,12 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
       const n = Number(localStorage.getItem(`${chave}:porTela`)); if (OPCOES_POR_TELA.includes(n)) setPorTela(n);
       const tm = localStorage.getItem(`${chave}:tema`); if (tm === "claro" || tm === "escuro") setTema(tm);
       const od = JSON.parse(localStorage.getItem(`${chave}:ordem`) || "[]"); if (Array.isArray(od)) setOrdem(od);
+      const ind = JSON.parse(localStorage.getItem(`${chave}:indicadores`) || "null"); if (Array.isArray(ind)) setIndicadores(TODOS_IND.filter((k) => ind.includes(k)));
       const tq = JSON.parse(localStorage.getItem(`${chave}:tamanhos`) || "{}"); if (tq && typeof tq === "object" && !Array.isArray(tq)) setTamanhos(tq);
       if (localStorage.getItem(`${chave}:graficos`) === "0") setVerGraficos(false);
     } catch { /* sem armazenamento */ }
   }, [chave]);
-  useEffect(() => { if (boot) return; const esc = (e) => e.key === "Escape" && (filtroAberto ? setFiltroAberto(false) : onFechar()); document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, [filtroAberto, onFechar, boot]);
+  useEffect(() => { if (boot) return; const esc = (e) => e.key === "Escape" && (filtroAberto || indAberto ? (setFiltroAberto(false), setIndAberto(false)) : onFechar()); document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc); }, [filtroAberto, indAberto, onFechar, boot]);
 
   // contrato: só o PI Pai (consolidado das obras)
   const visiveis = new Set(pis.map((p) => p.id));
@@ -641,7 +653,7 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
         .jv-c:before{top:-1px;left:-1px;border-width:1px 0 0 1px}.jv-c:after{bottom:-1px;right:-1px;border-width:0 1px 1px 0}
         .jv-grade{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
         .jv-q{container-type:inline-size;min-width:0;display:flex}
-        .jv-f1{font-size:clamp(14px,4.3cqw,32px)}.jv-f2{font-size:clamp(12px,3.5cqw,26px)}.jv-f3{font-size:clamp(10px,3.2cqw,26px)}.jv-f4{font-size:clamp(9.5px,2.7cqw,20px)}.jv-f5{font-size:clamp(8px,2.3cqw,17px)}
+        .jv-f1{font-size:clamp(14px,4.3cqw,32px)}.jv-f2{font-size:clamp(12px,3.5cqw,26px)}.jv-g1{font-size:clamp(10px,var(--gn),60px)}.jv-g2{font-size:clamp(8px,var(--gr),24px)}.jv-f4{font-size:clamp(9.5px,2.7cqw,20px)}.jv-f5{font-size:clamp(8px,2.3cqw,17px)}
         .jv-ok{border-color:transparent;border-radius:8px}.jv-ok:before,.jv-ok:after{display:none}
         .jv-aro{position:absolute;inset:-1px;border:clamp(4px,1.4cqw,9px) solid #3ee08f;border-radius:8px;filter:drop-shadow(0 0 3px #3ee08f);pointer-events:none}
         .jv-h{display:none;position:absolute;z-index:3;touch-action:none}
@@ -683,7 +695,7 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
         {/* filtro + paginação */}
         <div className="flex flex-wrap items-center gap-2 mb-3 text-[10px] tracking-wider text-[color:var(--jv-t4)]">
           <div className="relative">
-            <button onClick={() => setFiltroAberto((v) => !v)} className="border border-[color:var(--jv-bd)] px-2.5 py-1 hover:border-[color:var(--jv-ac)] text-[color:var(--jv-t2)]">
+            <button onClick={() => { setFiltroAberto((v) => !v); setIndAberto(false); }} className="border border-[color:var(--jv-bd)] px-2.5 py-1 hover:border-[color:var(--jv-ac)] text-[color:var(--jv-t2)]">
               FILTRO: {sel === null ? `ABERTOS (${cartoes.length})` : `${cartoes.length} PI(s) SELECIONADO(S)`} ▾
             </button>
             {filtroAberto && (
@@ -705,6 +717,24 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
                   ))}
                 </div>
                 <button onClick={() => setFiltroAberto(false)} className="w-full mt-2 border border-[color:var(--jv-ac)] py-1 text-[color:var(--jv-t0)] hover:bg-[color:var(--jv-hv)]">APLICAR</button>
+              </div>
+            )}
+          </div>
+          <div className="relative">
+            <button onClick={() => { setIndAberto((v) => !v); setFiltroAberto(false); }} aria-expanded={indAberto} title="Escolher o que aparece nos quadros dos PIs"
+              className="border border-[color:var(--jv-bd)] px-2.5 py-1 hover:border-[color:var(--jv-ac)] text-[color:var(--jv-t2)]">INDICADORES: {indicadores.length === TODOS_IND.length ? "TODOS" : `${indicadores.length} DE ${TODOS_IND.length}`} ▾</button>
+            {indAberto && (
+              <div className="absolute left-0 top-full mt-1 z-10 w-[230px] border border-[color:var(--jv-ac)] bg-[color:var(--jv-pop)] p-2 shadow-[0_0_24px_rgba(41,211,255,.25)]">
+                <div className="mb-1 text-[color:var(--jv-t5)]">VALE PARA TODOS OS PIs</div>
+                {INDICADORES_JV.map(([k, l]) => (
+                  <label key={k} className="flex items-center gap-2 px-1 py-1 text-[11px] cursor-pointer text-[color:var(--jv-t0)] hover:bg-[color:var(--jv-hv)]">
+                    <input type="checkbox" checked={mostra(k)} onChange={() => salvarInd(TODOS_IND.filter((x) => (x === k ? !mostra(k) : mostra(x))))} className="accent-[color:var(--jv-ac)]" />{l}
+                  </label>
+                ))}
+                <div className="flex gap-1.5 mt-2">
+                  <button onClick={() => salvarInd(TODOS_IND)} className="flex-1 border border-[color:var(--jv-bd)] py-1 hover:border-[color:var(--jv-ac)]">TODOS</button>
+                  <button onClick={() => setIndAberto(false)} className="flex-1 border border-[color:var(--jv-ac)] py-1 text-[color:var(--jv-t0)] hover:bg-[color:var(--jv-hv)]">FECHAR</button>
+                </div>
               </div>
             )}
           </div>
@@ -769,18 +799,18 @@ function Jarvis({ pis, etapasBrutas, usuario, onFechar }) {
                 </div>
                 <div className="jv-f2 mt-0.5 break-words text-[color:var(--jv-t0)]">{[c.p.projeto, c.obras && `${c.obras} OBRAS`].filter(Boolean).join(" · ") || "—"}</div>
                 </div>
-                <div className="grid grid-cols-6 gap-0.5">
-                  <MiniMedidor rotulo="AVANÇO" valor={c.avanco} valor2={c.plan} cor={JV.ok} t={t} dica={`Avanço físico real (arco externo)${c.plan !== null ? ` × previsto para hoje ${c.plan}% (arco interno âmbar)` : ""}`} />
-                  <MiniMedidor rotulo="RITMO" valor={c.ritmo} max={150} t={t} perigo={c.perigo.ritmo}
-                    cor={c.ritmo === null ? JV.off : c.ritmo >= 95 ? JV.bom : c.ritmo >= 80 ? JV.at : JV.ru} dica={c.plan === null ? "Cronograma sem datas" : `Previsto hoje ${c.plan}%`} />
-                  <MiniMedidor rotulo="ONTEM" valor={c.ontem} cor={JV.ok} t={t}
-                    dica={c.ontem === null ? "A foto diária do avanço começa no próximo dia (rotina das 7h)" : `Avanço no fim do dia anterior · variação ${(c.avanco ?? 0) - c.ontem >= 0 ? "+" : ""}${(c.avanco ?? 0) - c.ontem} pts`} />
-                  <MiniMedidor rotulo="MATER." valor={verValores ? c.material : null} t={t} perigo={verValores && c.perigo.material}
-                    cor={c.material !== null && c.avanco !== null && c.material > c.avanco ? JV.ru : JV.bom} dica={verValores ? "Consumo de material (realizado ÷ orçado)" : "Sem permissão para valores"} />
-                  <MiniMedidor rotulo="HORAS" valor={verHoras ? c.horas : null} t={t} perigo={verHoras && c.perigo.horas}
-                    cor={c.horas !== null && c.avanco !== null && c.horas > c.avanco ? JV.ru : JV.bom} dica="Consumo de horas (realizado ÷ orçado)" />
-                  <MiniMedidor rotulo="ATRAS." valor={c.atrasadas} max={Math.max(5, c.atrasadas)} sufixo="" t={t} perigo={c.perigo.atrasadas} cor={c.atrasadas ? JV.ru : JV.bom} dica="Etapas atrasadas" />
-                </div>
+                {indicadores.length > 0 && <div className="grid gap-0.5 justify-around" style={{ gridTemplateColumns: `repeat(${indicadores.length}, minmax(0, ${larguraMed}cqw))`, "--gn": `${larguraMed * 0.195}cqw`, "--gr": `${Math.min(3.2, larguraMed * 0.14)}cqw` }}>
+                  {mostra("avanco") && <MiniMedidor rotulo="AVANÇO" valor={c.avanco} valor2={c.plan} cor={JV.ok} t={t} dica={`Avanço físico real (arco externo)${c.plan !== null ? ` × previsto para hoje ${c.plan}% (arco interno âmbar)` : ""}`} />}
+                  {mostra("ritmo") && <MiniMedidor rotulo="RITMO" valor={c.ritmo} max={150} t={t} perigo={c.perigo.ritmo}
+                    cor={c.ritmo === null ? JV.off : c.ritmo >= 95 ? JV.bom : c.ritmo >= 80 ? JV.at : JV.ru} dica={c.plan === null ? "Cronograma sem datas" : `Previsto hoje ${c.plan}%`} />}
+                  {mostra("ontem") && <MiniMedidor rotulo="ONTEM" valor={c.ontem} cor={JV.ok} t={t}
+                    dica={c.ontem === null ? "A foto diária do avanço começa no próximo dia (rotina das 7h)" : `Avanço no fim do dia anterior · variação ${(c.avanco ?? 0) - c.ontem >= 0 ? "+" : ""}${(c.avanco ?? 0) - c.ontem} pts`} />}
+                  {mostra("material") && <MiniMedidor rotulo={indicadores.length <= 5 ? "MATERIAL" : "MATER."} valor={verValores ? c.material : null} t={t} perigo={verValores && c.perigo.material}
+                    cor={c.material !== null && c.avanco !== null && c.material > c.avanco ? JV.ru : JV.bom} dica={verValores ? "Consumo de material (realizado ÷ orçado)" : "Sem permissão para valores"} />}
+                  {mostra("horas") && <MiniMedidor rotulo="HORAS" valor={verHoras ? c.horas : null} t={t} perigo={verHoras && c.perigo.horas}
+                    cor={c.horas !== null && c.avanco !== null && c.horas > c.avanco ? JV.ru : JV.bom} dica="Consumo de horas (realizado ÷ orçado)" />}
+                  {mostra("atrasadas") && <MiniMedidor rotulo={indicadores.length <= 3 ? "ETAPAS ATRAS." : "ATRAS."} valor={c.atrasadas} max={Math.max(5, c.atrasadas)} sufixo="" t={t} perigo={c.perigo.atrasadas} cor={c.atrasadas ? JV.ru : JV.bom} dica="Etapas atrasadas" />}
+                </div>}
                 <div className="grid grid-cols-4 gap-0.5 jv-f5 tracking-wide text-[color:var(--jv-t5)] leading-tight">
                   <div className="px-0.5">PRAZO<span className="block jv-f4 text-[color:var(--jv-t0)]">{dataBR(c.prazo)}</span></div>
                   <div className={`px-0.5 ${c.perigo.fim ? "jv-pisca" : ""}`}>FIM PREV<span className="block jv-f4" style={{ color: c.perigo.fim ? "#ff6b78" : "var(--jv-t0)" }}>{dataBR(c.finalizacao)}</span></div>
