@@ -8,7 +8,7 @@ import { hojeISO, addDias, formatarHoras, diaLancavel } from "../lib/datas";
 import { horasComAlmoco, dividirHoras } from "../lib/horas";
 import { JORNADA } from "../lib/constantes";
 import { useToast } from "../lib/Toast";
-import { Spinner, SeletorPi, Segmentado } from "./ui";
+import { CampoHora, Spinner, SeletorPi, Segmentado } from "./ui";
 import { valorPermissao } from "../lib/permissoes";
 
 // Lançamento manual de horas do dia.
@@ -140,8 +140,8 @@ export default function FormHoras({ usuario, pis, onEnviado, compacto = false, l
                 <strong className="tabular-nums text-sm">{trechoCompleto(t) ? formatarHoras(t.horas) : "—"}</strong>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <label className="block"><span className="rotulo">Entrada</span><input type="time" value={t.ini} onChange={(e) => setTrecho(t.pid, { ini: e.target.value })} className="input" /></label>
-                <label className="block"><span className="rotulo">Saída</span><input type="time" value={t.fim} onChange={(e) => setTrecho(t.pid, { fim: e.target.value })} className="input" /></label>
+                <label className="block"><span className="rotulo">Entrada</span><CampoHora aoVivo valor={t.ini} onSalvar={(h) => setTrecho(t.pid, { ini: h })} /></label>
+                <label className="block"><span className="rotulo">Saída</span><CampoHora aoVivo valor={t.fim} onSalvar={(h) => setTrecho(t.pid, { fim: h })} /></label>
               </div>
               {t.almoco > 0 && trechoCompleto(t) && <div className="text-xs text-muted mt-1">almoço descontado neste trecho: −{formatarHoras(t.almoco)}</div>}
               {sobrepostos.has(t.pid) && <div className="text-xs text-red mt-1">Este horário se sobrepõe ao de outra obra.</div>}
@@ -158,11 +158,11 @@ export default function FormHoras({ usuario, pis, onEnviado, compacto = false, l
       {!porHorario && <div className={compacto || largo ? "grid grid-cols-2 gap-3" : "flex flex-col gap-3"}>
         <label className="block">
           <span className="rotulo">Entrada</span>
-          <input type="time" value={horaInicio} onChange={(e) => setHoraInicio(e.target.value)} className={tamanhoCampo} />
+          <CampoHora aoVivo valor={horaInicio} onSalvar={(h) => setHoraInicio(h)} className={tamanhoCampo} />
         </label>
         <label className="block">
           <span className="rotulo">Saída</span>
-          <input type="time" value={horaFim} onChange={(e) => setHoraFim(e.target.value)} className={tamanhoCampo} />
+          <CampoHora aoVivo valor={horaFim} onSalvar={(h) => setHoraFim(h)} className={tamanhoCampo} />
         </label>
       </div>}
 
@@ -330,8 +330,8 @@ export function FormHorasRecursos({ usuario, meusPis, todosPis, onEnviado, largo
       <Segmentado valor={modo} onChange={setModo} opcoes={[["horario", "Entrada e saída"], ["total", "Total de horas"]]} />
       {modo === "horario" ? (
         <div className="grid grid-cols-2 gap-3">
-          <label className="block"><span className="rotulo">Entrada</span><input type="time" value={inicio} onChange={(e) => setInicio(e.target.value)} className="input" /></label>
-          <label className="block"><span className="rotulo">Saída</span><input type="time" value={fim} onChange={(e) => setFim(e.target.value)} className="input" /></label>
+          <label className="block"><span className="rotulo">Entrada</span><CampoHora aoVivo valor={inicio} onSalvar={(h) => setInicio(h)} /></label>
+          <label className="block"><span className="rotulo">Saída</span><CampoHora aoVivo valor={fim} onSalvar={(h) => setFim(h)} /></label>
           <div className="col-span-2 text-sm text-muted">Horas por recurso: <strong className="text-textmain">{formatarHoras(horas)}</strong>{h.almoco > 0 ? ` (almoço ${JORNADA.almocoInicio}–${JORNADA.almocoFim} descontado)` : ""}</div>
         </div>
       ) : (

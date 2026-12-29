@@ -9,7 +9,7 @@ import { LISTA_STATUS_ETAPA, CATEGORIAS_OCORRENCIA, STATUS_PI, STATUS_OPERACIONA
 import { horasEntreHorarios, hojeISO, isoLocal, addDias, diaLancavel } from "../lib/datas";
 import { nomeBaseAnexo } from "../lib/pdfRdo";
 import { salvarEdicaoRdo, salvarEdicaoHoras, salvarEdicaoSolicitacao, salvarEdicaoOcorrencia } from "../lib/edicoes";
-import { Select, Modal, Campo, Aviso, Spinner, SeletorPi } from "./ui";
+import { CampoHora, Select, Modal, Campo, Aviso, Spinner, SeletorPi } from "./ui";
 import CapturaMidia from "./CapturaMidia";
 import Icone from "./Icone";
 import { CamposRdoTecnico, tecnicoVazio, limparTecnico } from "./RdoTecnico";
@@ -186,8 +186,8 @@ export function EditorHoras({ registro, pis, comoAprovador, onFechar, onSalvo })
         </Campo>
         {ehCheckin ? (
           <div className="grid grid-cols-2 gap-3">
-            <Campo rotulo="Entrada"><input type="time" value={entrada} onChange={(e) => setEntrada(e.target.value)} className="input" /></Campo>
-            <Campo rotulo="Saída"><input type="time" value={saida} onChange={(e) => setSaida(e.target.value)} className="input" /></Campo>
+            <Campo rotulo="Entrada"><CampoHora aoVivo valor={entrada} onSalvar={(h) => setEntrada(h)} /></Campo>
+            <Campo rotulo="Saída"><CampoHora aoVivo valor={saida} onSalvar={(h) => setSaida(h)} /></Campo>
             <div className="col-span-2 text-sm text-muted">
               Total: <strong className="text-textmain">{totalFinal !== null ? `${totalFinal.toLocaleString("pt-BR")}h` : "em aberto (sem saída)"}</strong>
               {calculado?.viraDia && saida && <span className="text-amber"> · saída no dia seguinte</span>}

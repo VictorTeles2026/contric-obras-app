@@ -8,7 +8,7 @@ import { useToast } from "../../lib/Toast";
 import { PADROES, TIPOS_RECURSO_FIXOS, aplicarConfiguracoes } from "../../lib/configuracoes";
 import { EQUIPE_CAMPO, TIPOS_ALERTA, montarEmailEquipe } from "../../lib/constantes";
 import PainelShell from "../../components/PainelShell";
-import { Select, CabecalhoPagina, Aviso, Spinner, EstadoVazio } from "../../components/ui";
+import { CampoHora, Select, CabecalhoPagina, Aviso, Spinner, EstadoVazio } from "../../components/ui";
 import Icone from "../../components/Icone";
 import { GerenciarModelos } from "../../components/Editores";
 
@@ -301,9 +301,9 @@ function EditorJornada({ chave, valor, personalizado, onSalvar, onRestaurar }) {
       <p className="texto-apoio mb-3">Vale para todo lançamento de horas, manual e por check-in/check-out: o sistema desconta só a parte do trabalho que cai dentro do intervalo. Quem trabalhou das 07:00 às 12:00 não tem desconto; das 07:00 às 17:00 desconta o intervalo inteiro.</p>
       <div className="flex flex-wrap items-end gap-3">
         <label className="block"><span className="rotulo">Almoço — início</span>
-          <input type="time" value={v.almocoInicio} onChange={(e) => setV((p) => ({ ...p, almocoInicio: e.target.value }))} className="input !w-36" /></label>
+          <CampoHora aoVivo valor={v.almocoInicio} onSalvar={(h) => setV((p) => ({ ...p, almocoInicio: h }))} className="!w-36" /></label>
         <label className="block"><span className="rotulo">Almoço — fim</span>
-          <input type="time" value={v.almocoFim} onChange={(e) => setV((p) => ({ ...p, almocoFim: e.target.value }))} className="input !w-36" /></label>
+          <CampoHora aoVivo valor={v.almocoFim} onSalvar={(h) => setV((p) => ({ ...p, almocoFim: h }))} className="!w-36" /></label>
       </div>
       {invalido && <div className="text-sm text-red mt-2">O fim do almoço precisa ser depois do início.</div>}
       <Rodape alterado={alterado && !invalido} salvando={salvando} onSalvar={async () => { setSalvando(true); await onSalvar(chave, v, `${v.almocoInicio}–${v.almocoFim}`); setSalvando(false); }}
@@ -397,9 +397,9 @@ function EditorAlertas({ chave, valor: salvo, personalizado, onSalvar, onRestaur
       </div>
       <div className="flex flex-wrap items-end gap-3 mt-4">
         <label className="block"><span className="rotulo">Silêncio — início</span>
-          <input type="time" value={v.silencioInicio || ""} onChange={(e) => setV((p) => ({ ...p, silencioInicio: e.target.value }))} className="input !w-36" /></label>
+          <CampoHora aoVivo valor={v.silencioInicio || ""} onSalvar={(h) => setV((p) => ({ ...p, silencioInicio: h }))} className="!w-36" /></label>
         <label className="block"><span className="rotulo">Silêncio — fim</span>
-          <input type="time" value={v.silencioFim || ""} onChange={(e) => setV((p) => ({ ...p, silencioFim: e.target.value }))} className="input !w-36" /></label>
+          <CampoHora aoVivo valor={v.silencioFim || ""} onSalvar={(h) => setV((p) => ({ ...p, silencioFim: h }))} className="!w-36" /></label>
       </div>
       <p className="texto-apoio mt-2">E-mails gerados no silêncio saem junto com o resumo diário (por volta das 7h). Os resumos de aprovações e de prazos são enviados uma vez por dia, nesse horário.</p>
       <Rodape alterado={alterado} salvando={salvando} onSalvar={async () => { setSalvando(true); await onSalvar(chave, v, TIPOS_ALERTA.filter(([k]) => v[k] === true).map(([, r]) => r).join(", ") || "nenhum"); setSalvando(false); }}

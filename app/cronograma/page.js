@@ -10,7 +10,7 @@ import { avancoPonderado, LISTA_STATUS_ETAPA as STATUS, AREAS, STATUS_PI, COR_ST
 import { useToast, traduzirErro } from "../../lib/Toast";
 import PainelShell from "../../components/PainelShell";
 import { AbasCronograma, SeletorPi } from "../../components/ui";
-import { PainelSuspenso } from "../../components/ui";
+import { PainelSuspenso, CampoHora } from "../../components/ui";
 import { Modal, Campo, EstadoVazio, Spinner, Aviso, Select } from "../../components/ui";
 import Icone from "../../components/Icone";
 import { JanelaPi, ModalAplicarModelo, GerenciarModelos } from "../../components/Editores";
@@ -83,7 +83,8 @@ function calcularDiasEFeriados(dataInicioStr, dataFimStr) {
     nacionais.forEach(([data, nome]) => nacMap.set(data, nome));
     sp.forEach(([data, nome]) => spMap.set(data, nome));
   });
-  let totalDias = 0, diasUteis = 0, feriadosNac = 0, feriadosSp = 0;
+  let totalDias = 0, diasUteis = 0, feriadosNac = 0, feriadosSp = 0, fimDeSemana = 0;
+  const feriados = []; // [data, nome, cai em fim de semana]
   const cur = new Date(di);
   while (cur <= df) {
     totalDias++;
@@ -92,10 +93,13 @@ function calcularDiasEFeriados(dataInicioStr, dataFimStr) {
     const ehNac = nacMap.has(iso), ehSp = spMap.has(iso);
     if (ehNac) feriadosNac++;
     if (ehSp) feriadosSp++;
-    if (diaSemana !== 0 && diaSemana !== 6 && !ehNac && !ehSp) diasUteis++;
+    const fds = diaSemana === 0 || diaSemana === 6;
+    if (fds) fimDeSemana++;
+    if (ehNac || ehSp) feriados.push([iso, nacMap.get(iso) || spMap.get(iso), fds]);
+    if (!fds && !ehNac && !ehSp) diasUteis++;
     cur.setDate(cur.getDate() + 1);
   }
-  return { totalDias, diasUteis, feriadosNac, feriadosSp };
+  return { totalDias, diasUteis, feriadosNac, feriadosSp, fimDeSemana, feriados };
 }
 // macro calculada: soma dos dias corridos e úteis das sub-etapas
 function SomaDiasSubs({ subs }) {
@@ -110,6 +114,178 @@ function ResumoDiasPeriodo({ dataInicio, dataFim }) {
       {info.totalDias}d · {info.diasUteis}d úteis
       {info.feriadosNac > 0 && <> · {info.feriadosNac} fer. nac.</>}
       {info.feriadosSp > 0 && <> · {info.feriadosSp} fer. SP</>}
+    </div>
+  );
+}
+
+// ---------- datas digitadas e calendário de período ----------
+const dataBR = (iso) => (iso ? String(iso).slice(0, 10).split("-").reverse().join("/") : "");
+// "05/03/2026", "5/3/26", "05032026", "050326" ou "2026-03-05" → "2026-03-05"; "" = vazio; null = inválida
+function lerDataDigitada(texto) {
+  const s = String(texto || "").trim();
+  if (!s) return "";
+  let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s), d;
+  if (m) d = [m[3], m[2], m[1]];
+  else {
+    m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/.exec(s) || /^(\d{2})(\d{2})(\d{4}|\d{2})$/.exec(s);
+    if (!m) return null;
+    d = [m[1], m[2], m[3].length === 2 ? `20${m[3]}` : m[3]];
+  }
+  const iso = `${d[2]}-${d[1].padStart(2, "0")}-${d[0].padStart(2, "0")}`;
+  // a volta pelo calendário recusa dias que não existem (31/02)
+  return dataPlausivel(iso) && isoLocal(new Date(Number(d[2]), Number(d[1]) - 1, Number(d[0]))) === iso ? iso : null;
+}
+// Campo de data digitável: durante a digitação nada é conferido nem salvo; só ao sair do campo ou com Enter
+function CampoData({ valor, onSalvar, disabled, rotulo, title, className = "", ruim = false }) {
+  const [texto, setTexto] = useState(dataBR(valor));
+  const [erro, setErro] = useState(false);
+  const foco = useRef(false), sujo = useRef(false);
+  const atual = useRef({}); atual.current = { texto, valor: valor || "", onSalvar };
+  useEffect(() => { if (!foco.current) { setTexto(dataBR(valor)); setErro(false); sujo.current = false; } }, [valor]);
+  // saiu da tela com uma data válida ainda não salva: salva
+  useEffect(() => () => {
+    if (!sujo.current) return;
+    const { texto: tx, valor: v, onSalvar: salvar } = atual.current, iso = lerDataDigitada(tx);
+    if (iso !== null && iso !== v) salvar(iso);
+  }, []);
+  const digitar = (novo) => {
+    let v = novo.replace(/[^\d/.-]/g, "").replace(/\/{2,}/g, "/").slice(0, 10);
+    if (novo.length > texto.length && /^(\d{2}|\d{1,2}\/\d{2})$/.test(v)) v += "/";
+    sujo.current = true; setErro(false); setTexto(v);
+  };
+  const conferir = async () => {
+    foco.current = false;
+    if (!sujo.current) { setTexto(dataBR(valor)); return; }
+    const iso = lerDataDigitada(texto);
+    if (iso === null) { setErro(true); return; }
+    sujo.current = false; setErro(false); setTexto(dataBR(iso));
+    if (iso === (valor || "")) return;
+    if ((await onSalvar(iso)) === false && !foco.current) setTexto(dataBR(atual.current.valor));
+  };
+  return (
+    <input type="text" inputMode="numeric" autoComplete="off" placeholder="dd/mm/aaaa" value={texto} disabled={disabled} aria-label={rotulo} aria-invalid={erro}
+      title={erro ? "Data inválida — não foi salva (dia/mês/ano, de 2000 a 2100)" : title}
+      onFocus={(e) => { foco.current = true; e.target.select(); }} onChange={(e) => digitar(e.target.value)} onBlur={conferir}
+      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+      className={`input ${className} ${erro ? "!border-red !text-red" : ruim ? "!border-red" : ""}`} />
+  );
+}
+const MESES_CAL = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+// Botão que abre o calendário: 1º clique = início, 2º clique = término, OK preenche os dois campos
+function BotaoPeriodo({ inicio, fim, onEscolher, className = "" }) {
+  const ref = useRef(null);
+  const [aberto, setAberto] = useState(false);
+  const fechar = useCallback(() => setAberto(false), []);
+  const [doisMeses, setDoisMeses] = useState(true);
+  return (
+    <span ref={ref} className="inline-flex shrink-0">
+      <button type="button" onClick={() => { setDoisMeses(window.innerWidth >= 640); setAberto((v) => !v); }} aria-expanded={aberto} aria-label="Escolher período no calendário" title="Escolher início e término no calendário"
+        className={`btn btn-sm !px-2 border border-line bg-white text-cyan hover:border-cyan ${className}`}><Icone nome="calendario" className="w-4 h-4" /></button>
+      <PainelSuspenso ancoraRef={ref} aberto={aberto} onFechar={fechar} largura={doisMeses ? 560 : 300} alturaMax={520} alturaMin={450}>
+        <CalendarioPeriodo inicio={inicio} fim={fim} doisMeses={doisMeses} onFechar={fechar} onOk={(i, f) => { fechar(); onEscolher(i, f); }} />
+      </PainelSuspenso>
+    </span>
+  );
+}
+function CalendarioPeriodo({ inicio, fim, doisMeses, onOk, onFechar }) {
+  const ok0 = (v) => (dataPlausivel(v) ? String(v).slice(0, 10) : "");
+  const [ini, setIni] = useState(ok0(inicio));
+  const [ate, setAte] = useState(ok0(inicio) && ok0(fim) >= ok0(inicio) ? ok0(fim) : "");
+  const [fase, setFase] = useState(0); // 0 = aberto agora, 1 = início clicado, 2 = período escolhido
+  const [sobre, setSobre] = useState("");
+  const [qtd, setQtd] = useState(() => String(calcularDiasEFeriados(ini, ate)?.totalDias ?? "")); // dias corridos, contando o do início
+  const qtdRef = useRef(null);
+  const digitarQtd = (texto) => {
+    const v = texto.replace(/\D/g, "").slice(0, 4), n = Number(v);
+    const f = n >= 1 ? addDias(ini, n - 1) : "";
+    setQtd(v); setAte(dataPlausivel(f) ? f : ""); setFase(1); setSobre(""); // ainda dá para ajustar o término clicando
+  };
+  const [mes, setMes] = useState(() => { const b = ok0(inicio) || ok0(fim) || todayISO(); return new Date(Number(b.slice(0, 4)), Number(b.slice(5, 7)) - 1, 1); });
+  // Esc fecha só o calendário, não a janela que estiver atrás dele
+  useEffect(() => {
+    const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); onFechar(); } };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [onFechar]);
+  // o 1º clique é sempre o início, mesmo que a etapa já tenha datas
+  const clicar = (d) => { if (fase !== 1 || d < ini) { setIni(d); setAte(""); setQtd(""); setFase(1); if (doisMeses) setTimeout(() => qtdRef.current?.focus(), 0); } else { setAte(d); setQtd(String(calcularDiasEFeriados(ini, d)?.totalDias ?? "")); setFase(2); } setSobre(""); };
+  const fimVisto = ate || (ini && sobre > ini ? sobre : ini); // antes do 2º clique, mostra a prévia até o dia sob o mouse
+  const info = ini ? calcularDiasEFeriados(ini, fimVisto) : null;
+  const hoje = todayISO();
+  const andar = (n) => setMes((m) => { const x = new Date(m.getFullYear(), m.getMonth() + n, 1); return x.getFullYear() < 2000 || x.getFullYear() > 2100 ? m : x; });
+  const desenharMes = (base) => {
+    const ano = base.getFullYear(), m = base.getMonth(), { nacionais, sp } = feriadosDoAno(ano), fer = new Map([...sp, ...nacionais]);
+    const qtd = new Date(ano, m + 1, 0).getDate();
+    return (
+      <div key={`${ano}-${m}`} className="flex-1 min-w-0">
+        <div className="text-center text-sm font-semibold h-8 flex items-center justify-center">{MESES_CAL[m]} {ano}</div>
+        <div className="grid grid-cols-7 text-center text-[11px] text-muteddim mb-1">{["D", "S", "T", "Q", "Q", "S", "S"].map((l, i) => <span key={i}>{l}</span>)}</div>
+        <div className="grid grid-cols-7 gap-y-0.5">
+          {Array.from({ length: base.getDay() }, (_, i) => <span key={`v${i}`} />)}
+          {Array.from({ length: qtd }, (_, i) => {
+            const iso = isoLocal(new Date(ano, m, i + 1)), w = (base.getDay() + i) % 7;
+            const ponta = iso === ini || iso === ate, dentro = ini && iso > ini && iso < fimVisto, previa = !ate && iso === fimVisto && iso !== ini, nomeFer = fer.get(iso);
+            return (
+              <button key={iso} type="button" onClick={() => clicar(iso)} onMouseEnter={() => fase === 1 && setSobre(iso)} title={nomeFer} aria-pressed={ponta || !!dentro} aria-label={`${dataBR(iso)}${nomeFer ? `, ${nomeFer}` : ""}`}
+                className={`h-8 text-sm relative ${iso === ini && fimVisto > ini ? "rounded-l-lg" : iso === fimVisto && iso !== ini ? "rounded-r-lg" : dentro ? "" : "rounded-lg"} ${ponta ? "bg-cyan text-white font-bold" : dentro || previa ? "bg-cyan/20 text-textmain" : "hover:bg-panel"} ${!ponta && nomeFer ? "!text-red font-semibold" : !ponta && !dentro && (w === 0 || w === 6) ? "text-muteddim" : ""} ${iso === hoje && !ponta ? "outline outline-1 -outline-offset-1 outline-cyan" : ""}`}>
+                {i + 1}{nomeFer && <span className={`absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full ${ponta ? "bg-white" : "bg-red"}`} />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+  return (
+    <div className="p-1.5 select-none">
+      <div className="relative" onMouseLeave={() => setSobre("")}>
+        <button type="button" onClick={() => andar(-1)} className="absolute left-0 top-0 z-10 w-8 h-8 rounded-lg hover:bg-panel flex items-center justify-center" aria-label="Mês anterior"><Icone nome="seta" className="w-4 h-4 rotate-180" /></button>
+        <button type="button" onClick={() => andar(1)} className="absolute right-0 top-0 z-10 w-8 h-8 rounded-lg hover:bg-panel flex items-center justify-center" aria-label="Próximo mês"><Icone nome="seta" className="w-4 h-4" /></button>
+        <div className="flex gap-5">{desenharMes(mes)}{doisMeses && desenharMes(new Date(mes.getFullYear(), mes.getMonth() + 1, 1))}</div>
+      </div>
+      <div className="sticky -bottom-1.5 bg-white border-t border-line mt-2 pt-2 pb-1.5">
+        <div className="text-sm font-semibold">{!ini || (fase === 0 && !ate) ? "Clique na data de início" : !ate ? `${dataBR(ini)} → clique na data de término ou digite os dias` : `${dataBR(ini)} → ${dataBR(ate)}`}</div>
+        {ini && (
+          <label className="flex items-center gap-2 mt-1.5 text-sm">Quantidade de dias
+            <input ref={qtdRef} type="text" inputMode="numeric" autoComplete="off" value={qtd} onChange={(e) => digitarQtd(e.target.value)} placeholder="Ex: 10"
+              onKeyDown={(e) => { if (e.key === "Enter" && ate) { e.preventDefault(); onOk(ini, ate); } }} className="input !w-20 !py-1 !px-2 !text-sm text-right" />
+            <span className="text-[11px] text-muted">corridos, contando o início</span>
+          </label>
+        )}
+        <div className="grid grid-cols-4 gap-1.5 mt-1.5 text-center">
+          {[["Dias", info?.totalDias], ["Dias úteis", info?.diasUteis], ["Dias de fim de semana", info?.fimDeSemana], ["Feriados", info?.feriados.length]].map(([l, v]) => (
+            <div key={l} className="rounded-lg bg-panel px-1 py-1"><div className="font-bold text-sm">{v ?? "—"}</div><div className="text-[10px] text-muted leading-tight">{l}</div></div>
+          ))}
+        </div>
+        {info?.feriados.length > 0 && <div className="text-[11px] text-muted mt-1.5 max-h-12 overflow-auto rolagem-fina">{info.feriados.map(([d, n, fds]) => `${dataBR(d).slice(0, 5)} ${n}${fds ? " (fim de semana)" : ""}`).join(" · ")}</div>}
+        <div className="flex justify-end gap-2 mt-2">
+          <button type="button" onClick={onFechar} className="btn btn-fantasma btn-sm">Cancelar</button>
+          <button type="button" onClick={() => onOk(ini, ate)} disabled={!ini || !ate} className="btn btn-primario btn-sm">OK</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+// Início + término + calendário da etapa. Mostra na hora o que foi escolhido, enquanto o banco grava.
+function CampoPeriodo({ inicio, fim, onMudar, disabled, title, ruimFim }) {
+  const [prov, setProv] = useState({});
+  const [versao, setVersao] = useState(0);
+  const relogio = useRef(null);
+  useEffect(() => () => clearTimeout(relogio.current), []);
+  useEffect(() => { setProv((p) => { const n = { ...p }; if (n.inicio === inicio) delete n.inicio; if (n.fim === fim) delete n.fim; return Object.keys(n).length === Object.keys(p).length ? p : n; }); }, [inicio, fim]);
+  const ini = prov.inicio ?? inicio, ate = prov.fim ?? fim;
+  const salvar = async (patch) => {
+    setProv((p) => ({ ...p, ...patch }));
+    clearTimeout(relogio.current);
+    const ok = await onMudar(patch);
+    if (ok === false) setProv({}); else relogio.current = setTimeout(() => setProv({}), 5000);
+    return ok;
+  };
+  return (
+    <div className="flex gap-1 items-center">
+      <CampoData key={`i${versao}`} valor={ini} disabled={disabled} rotulo="Início previsto" title={title} onSalvar={(v) => salvar({ inicio: v })} className="!w-[94px] !py-1.5 !px-2 !text-xs" />
+      <CampoData key={`f${versao}`} valor={ate} disabled={disabled} rotulo="Término previsto" title={title} onSalvar={(v) => salvar({ fim: v })} ruim={ruimFim || (!!ini && !!ate && ate < ini)} className="!w-[94px] !py-1.5 !px-2 !text-xs" />
+      {!disabled && <BotaoPeriodo inicio={ini} fim={ate} onEscolher={(i, f) => { setVersao((v) => v + 1); if (i !== inicio || f !== fim) salvar({ inicio: i, fim: f }); }} />}
     </div>
   );
 }
@@ -850,54 +1026,55 @@ function SubEtapasDropzone({ macroId, editavel, onDropTornarSub, children, rotul
   );
 }
 
-// `aoSair`: chamado ao sair do campo (ex: limpar espaços do começo/fim) — a limpeza NÃO é feita
-// durante a digitação, senão o espaço digitado entre duas palavras sumia e elas saíam coladas.
-function useCampoDebounced(valorExterno, aoSalvar, atraso = 500, aoSair) {
+// Campo com valor local: enquanto se digita nada é salvo nem conferido (salvar recarregava o cronograma
+// no meio da digitação). Salva ao sair do campo ou com Enter. `aoSair` ajusta o texto final (ex: tirar espaços).
+function useCampoLocal(valorExterno, aoSalvar, aoSair) {
   const [valor, setValor] = useState(valorExterno);
   const sujoRef = useRef(false);
   const focadoRef = useRef(false);
   const timeoutRef = useRef(null);
-  const pendenteRef = useRef(undefined);
-  const aoSalvarRef = useRef(aoSalvar);
-  aoSalvarRef.current = aoSalvar;
+  const atualRef = useRef({});
+  atualRef.current = { ...atualRef.current, aoSalvar, aoSair, valorExterno };
 
   // enquanto o campo está em uso, o valor que volta do banco não sobrescreve o que está sendo digitado
   useEffect(() => {
     if (!sujoRef.current && !focadoRef.current) setValor(valorExterno);
   }, [valorExterno]);
 
-  // ao desmontar (trocar de PI, sair da tela) salva o que ainda estava esperando —
-  // antes a última digitação era descartada se a pessoa saísse em menos de 0,5s
-  useEffect(() => () => {
+  const salvarAgora = () => {
     clearTimeout(timeoutRef.current);
-    if (pendenteRef.current !== undefined) aoSalvarRef.current(pendenteRef.current);
-  }, []);
+    const a = atualRef.current;
+    if (!sujoRef.current) return;
+    sujoRef.current = false;
+    const final = a.aoSair ? a.aoSair(a.digitado) : a.digitado;
+    setValor(final);
+    if (final !== a.valorExterno) a.aoSalvar(final);
+  };
+  const salvarRef = useRef(salvarAgora);
+  salvarRef.current = salvarAgora;
+  // ao desmontar (trocar de PI, sair da tela) salva o que ainda não tinha sido salvo
+  useEffect(() => () => salvarRef.current(), []);
 
   const onChangeLocal = (novoValor) => {
     setValor(novoValor);
     sujoRef.current = true;
-    pendenteRef.current = novoValor;
+    atualRef.current.digitado = novoValor;
+    // mudou sem o cursor no campo (ex: setinhas do número em alguns navegadores): salva em seguida
     clearTimeout(timeoutRef.current);
-    timeoutRef.current = setTimeout(() => {
-      pendenteRef.current = undefined;
-      aoSalvarRef.current(novoValor);
-      sujoRef.current = false;
-    }, atraso);
+    if (!focadoRef.current) timeoutRef.current = setTimeout(() => salvarRef.current(), 600);
   };
 
   const eventos = {
     onFocus: () => { focadoRef.current = true; },
     onBlur: () => {
       focadoRef.current = false;
-      if (!aoSair) return;
-      const final = aoSair(valor);
-      if (final !== valor) { setValor(final); onChangeLocal(final); }
+      if (sujoRef.current) salvarRef.current(); else setValor(valorExterno);
     },
+    onKeyDown: (e) => { if (e.key === "Enter") e.currentTarget.blur(); },
   };
 
   return [valor, onChangeLocal, eventos];
 }
-
 // alertas de prazo da etapa: até 3 antecedências (dias) antes do início ou do término,
 // enviados por e-mail às 7h para os recursos alocados (com usuário) e o responsável da etapa
 function PainelAlertasEtapa({ etapa, editavel, alocs, recursos, onSalvar }) {
@@ -1004,22 +1181,17 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
   const fecharAlerta = useCallback(() => setAlertaAberto(false), []);
   const qtdAlertas = datasAlertaEtapa(etapa).length;
   // nome em branco não é salvo (a etapa ficaria "invisível"); data apagada vira null (e não "", que o banco recusa)
-  // salva o texto como está (com o espaço do fim) enquanto digita; ao sair do campo, tira os espaços das pontas
-  const [nomeLocal, setNomeLocal, eventosNome] = useCampoDebounced(etapa.nome, (v) => v.trim() && onChange(etapa.id, { nome: v }), 500, (v) => v.trim() || v);
-  // datas: só grava vazio ou data com ano entre 2000 e 2100 (enquanto se digita o ano, o
-  // campo passa por "0002", "0020", "0202"... e gravar isso travava a página)
-  const [inicioLocal, setInicioLocal] = useCampoDebounced(etapa.data_prevista_inicio || "", (v) => (!v || dataPlausivel(v)) && onChange(etapa.id, { data_prevista_inicio: v || null }), 600);
-  const [fimLocal, setFimLocal] = useCampoDebounced(etapa.data_prevista_fim || "", (v) => (!v || dataPlausivel(v)) && onChange(etapa.id, { data_prevista_fim: v || null }), 600);
-  const dataRuim = (v) => v && !dataPlausivel(v);
-  const [percLocal, setPercLocal] = useCampoDebounced(etapa.percentual || 0, (v) => onChange(etapa.id, { percentual: Math.max(0, Math.min(100, Number(v) || 0)) }));
+  // ao sair do campo, tira os espaços das pontas; nome apagado volta ao anterior
+  const [nomeLocal, setNomeLocal, eventosNome] = useCampoLocal(etapa.nome, (v) => v.trim() && onChange(etapa.id, { nome: v }), (v) => v.trim() || etapa.nome);
+  const [percLocal, setPercLocal, eventosPerc] = useCampoLocal(etapa.percentual || 0, (v) => onChange(etapa.id, { percentual: v }), (v) => Math.max(0, Math.min(100, Number(v) || 0)));
   // responsável: texto livre (ex: "Contric", "WESTROCK / Contric", "João")
-  const [respLocal, setRespLocal, eventosResp] = useCampoDebounced(etapa.responsavel_texto || "", (v) => onChange(etapa.id, { responsavel_texto: v.trim() ? v : null }), 600, (v) => v.trim());
+  const [respLocal, setRespLocal, eventosResp] = useCampoLocal(etapa.responsavel_texto || "", (v) => onChange(etapa.id, { responsavel_texto: v.trim() ? v : null }), (v) => v.trim());
   // macro com sub-etapas: datas, status e % são o resultado delas (somente leitura)
   const calculada = !!etapa.calculada;
-  const datasInvertidas = !calculada && inicioLocal && fimLocal && fimLocal < inicioLocal;
+  const datasInvertidas = !calculada && etapa.data_prevista_inicio && etapa.data_prevista_fim && etapa.data_prevista_fim < etapa.data_prevista_inicio;
   const corStatus = STATUS_ETAPA[etapa.status]?.barra || "#93A2B8";
-  const [medicaoPercLocal, setMedicaoPercLocal] = useCampoDebounced(etapa.medicao_percentual ?? "", (v) => onChange(etapa.id, { medicao_percentual: v === "" ? null : Number(v) }));
-  const [medicaoValorLocal, setMedicaoValorLocal] = useCampoDebounced(etapa.medicao_valor ?? "", (v) => onChange(etapa.id, { medicao_valor: v === "" ? null : Number(v) }));
+  const [medicaoPercLocal, setMedicaoPercLocal, eventosMedPerc] = useCampoLocal(etapa.medicao_percentual ?? "", (v) => onChange(etapa.id, { medicao_percentual: v === "" ? null : Number(v) }));
+  const [medicaoValorLocal, setMedicaoValorLocal, eventosMedValor] = useCampoLocal(etapa.medicao_valor ?? "", (v) => onChange(etapa.id, { medicao_valor: v === "" ? null : Number(v) }));
 
   return (
     <div
@@ -1086,31 +1258,24 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
         className="input !py-1.5 !w-40 !text-xs disabled:!bg-transparent disabled:!border-transparent" />
 
       <div className="flex flex-col gap-0.5">
-        <div className="flex gap-1">
-          <input type="date" min="2000-01-01" max="2100-12-31" value={calculada ? etapa.data_prevista_inicio || "" : inicioLocal} disabled={!editavel || calculada} aria-label="Início previsto" title={calculada ? "Calculado pelos itens de dentro" : undefined}
-            onChange={(e) => setInicioLocal(e.target.value)}
-            className={`input !w-auto !py-1.5 !px-2 !text-xs ${dataRuim(inicioLocal) ? "!border-red" : ""}`} />
-          <input type="date" min="2000-01-01" max="2100-12-31" value={calculada ? etapa.data_prevista_fim || "" : fimLocal} disabled={!editavel || calculada} aria-label="Término previsto" title={calculada ? "Calculado pelas sub-etapas" : undefined}
-            onChange={(e) => setFimLocal(e.target.value)}
-            className={`input !w-auto !py-1.5 !px-2 !text-xs ${datasInvertidas || dataRuim(fimLocal) ? "!border-red" : ""}`} />
-        </div>
+        <CampoPeriodo inicio={etapa.data_prevista_inicio || ""} fim={etapa.data_prevista_fim || ""} disabled={!editavel || calculada} title={calculada ? "Calculado pelos itens de dentro" : undefined}
+          onMudar={(p) => onChange(etapa.id, { ...("inicio" in p ? { data_prevista_inicio: p.inicio || null } : {}), ...("fim" in p ? { data_prevista_fim: p.fim || null } : {}) })} />
         {/* horário: direto na sub-etapa ou no detalhamento; com itens dentro, vem deles (só leitura) */}
         {calculada && (etapa.hora_inicio || etapa.hora_fim) && (
           <div className="text-[11px] text-muted" title="Horário calculado pelos itens de dentro">{String(etapa.hora_inicio || "?").slice(0, 5)} às {String(etapa.hora_fim || "?").slice(0, 5)} · {nivel === 1 ? "pelos detalhamentos" : "pelas sub-etapas"}</div>
         )}
         {!calculada && (nivel >= 1 || etapa.hora_inicio || etapa.hora_fim) && (
           <div className="flex gap-1 items-center" title="Horário de início e de finalização (opcional)">
-            <input type="time" value={String(etapa.hora_inicio || "").slice(0, 5)} disabled={!editavel} aria-label="Hora de início"
-              onChange={(e) => onChange(etapa.id, { hora_inicio: e.target.value || null })} className="input !w-auto !py-1 !px-2 !text-xs" />
+            <CampoHora valor={etapa.hora_inicio} disabled={!editavel} rotulo="Hora de início"
+              onSalvar={(v) => onChange(etapa.id, { hora_inicio: v || null })} className="!w-[62px] !py-1 !px-2 !text-xs" />
             <span className="text-[11px] text-muteddim">às</span>
-            <input type="time" value={String(etapa.hora_fim || "").slice(0, 5)} disabled={!editavel} aria-label="Hora de finalização"
-              onChange={(e) => onChange(etapa.id, { hora_fim: e.target.value || null })}
-              className={`input !w-auto !py-1 !px-2 !text-xs ${etapa.hora_inicio && etapa.hora_fim && etapa.data_prevista_inicio === etapa.data_prevista_fim && String(etapa.hora_fim) < String(etapa.hora_inicio) ? "!border-red" : ""}`} />
+            <CampoHora valor={etapa.hora_fim} disabled={!editavel} rotulo="Hora de finalização"
+              onSalvar={(v) => onChange(etapa.id, { hora_fim: v || null })}
+              className={`!w-[62px] !py-1 !px-2 !text-xs ${etapa.hora_inicio && etapa.hora_fim && etapa.data_prevista_inicio === etapa.data_prevista_fim && String(etapa.hora_fim) < String(etapa.hora_inicio) ? "!border-red" : ""}`} />
           </div>
         )}
-        {(dataRuim(inicioLocal) || dataRuim(fimLocal)) && <div className="text-[11px] text-red">⚠ ano inválido — não foi salvo (use 2000 a 2100)</div>}
         {etapa.datasInvalidas && <div className="text-[11px] text-red" title={Object.values(etapa.datasInvalidas).join(", ")}>⚠ havia uma data inválida salva ({Object.values(etapa.datasInvalidas).join(", ")}) — digite a data de novo</div>}
-        {calculada ? <SomaDiasSubs subs={subs} /> : <ResumoDiasPeriodo dataInicio={inicioLocal} dataFim={fimLocal} />}
+        {calculada ? <SomaDiasSubs subs={subs} /> : <ResumoDiasPeriodo dataInicio={etapa.data_prevista_inicio} dataFim={etapa.data_prevista_fim} />}
         {datasInvertidas && <div className="text-[11px] text-red">⚠ término antes do início</div>}
         {depsComSobreposicao.length > 0 && <div className="text-[11px] text-red">⚠ sobreposição de datas com dependência</div>}
       </div>
@@ -1123,7 +1288,7 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
       {!calculada && etapa.status === "em_andamento" && (
         <div className="relative">
           <input type="number" min="0" max="100" value={percLocal} disabled={!editavel} aria-label="Percentual concluído"
-            onChange={(e) => setPercLocal(e.target.value)}
+            onChange={(e) => setPercLocal(e.target.value)} {...eventosPerc}
             className="input !w-20 !py-1.5 !pl-2 !pr-6 !text-xs text-right" />
           <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-muted">%</span>
         </div>
@@ -1188,10 +1353,10 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
         {etapa.medicao && (
           <>
             <input type="number" min="0" max="100" placeholder="%" value={medicaoPercLocal} disabled={!editavel}
-              onChange={(e) => setMedicaoPercLocal(e.target.value)}
+              onChange={(e) => setMedicaoPercLocal(e.target.value)} {...eventosMedPerc}
               className="input !w-16 !py-1.5 !px-2 !text-xs" title="Percentual medido" />
             <input type="number" step="0.01" placeholder="R$" value={medicaoValorLocal} disabled={!editavel}
-              onChange={(e) => setMedicaoValorLocal(e.target.value)}
+              onChange={(e) => setMedicaoValorLocal(e.target.value)} {...eventosMedValor}
               className="input !w-28 !py-1.5 !px-2 !text-xs" title="Valor medido (R$)" />
           </>
         )}
@@ -2074,8 +2239,9 @@ function ImportarCronograma({ pi, etapas, usuario, rotaCampo, rotaNome, alocacoe
                       <td className="px-2 py-1 min-w-[260px]" style={{ paddingLeft: 8 + (x?.prof || 0) * 18 }}><input value={it.nome} disabled={!x} onChange={(e) => mudar(it.n, { nome: e.target.value })} className={`input !py-1 !px-2 !text-xs ${x?.prof === 0 ? "font-bold" : ""}`} aria-label="Nome da etapa" /></td>
                       {x?.temFilhos ? <td colSpan={4} className="px-2 py-1 text-muteddim">calculado pelos itens de dentro</td> : <>
                         {["inicio", "fim"].map((c) => (
-                          <td key={c} className="px-2 py-1"><input type="date" value={it[c]} disabled={!x} onChange={(e) => mudar(it.n, { [c]: e.target.value })} className={`input !w-auto !py-1 !px-2 !text-xs ${x && !it.inicio && !it.fim ? "!border-amber" : ""}`} aria-label={c === "inicio" ? "Início" : "Término"} />
-                            {x && horaAHora && <input type="time" value={it[c === "inicio" ? "horaInicio" : "horaFim"]} onChange={(e) => mudar(it.n, { [c === "inicio" ? "horaInicio" : "horaFim"]: e.target.value })} className="input !w-auto !py-1 !px-2 !text-xs mt-1" aria-label={c === "inicio" ? "Hora de início" : "Hora de término"} />}
+                          <td key={c} className="px-2 py-1"><div className="flex gap-1 items-center"><CampoData valor={it[c]} disabled={!x} onSalvar={(v) => mudar(it.n, { [c]: v })} className={`!w-[94px] !py-1 !px-2 !text-xs ${x && !it.inicio && !it.fim ? "!border-amber" : ""}`} rotulo={c === "inicio" ? "Início" : "Término"} />
+                            {x && c === "fim" && <BotaoPeriodo inicio={it.inicio} fim={it.fim} onEscolher={(i, f) => mudar(it.n, { inicio: i, fim: f })} />}</div>
+                            {x && horaAHora && <CampoHora valor={it[c === "inicio" ? "horaInicio" : "horaFim"]} onSalvar={(v) => mudar(it.n, { [c === "inicio" ? "horaInicio" : "horaFim"]: v })} className="!w-[62px] !py-1 !px-2 !text-xs mt-1" rotulo={c === "inicio" ? "Hora de início" : "Hora de término"} />}
                           </td>
                         ))}
                         <td className="px-2 py-1"><input type="number" min={0} max={100} value={it.percentual ?? ""} disabled={!x} onChange={(e) => mudar(it.n, { percentual: e.target.value === "" ? null : Math.min(100, Math.max(0, Math.round(Number(e.target.value)))) })} className="input !w-16 !py-1 !px-2 !text-xs" aria-label="Percentual" /></td>
@@ -2197,9 +2363,10 @@ function ModalPeriodosCliente({ pi, usuario, onFechar, onSalvo }) {
       <div className="flex flex-col gap-2">
         <div className="text-sm text-muted">Períodos de parada/shutdown do cliente. Ficam marcados em verde transparente no cronograma. Marque abaixo para aplicar em todos os PIs do mesmo cliente. Nas obras de um contrato, as paradas do PI Pai também aparecem.</div>
         {lista.map((p, i) => (
-          <div key={i} className="grid grid-cols-2 md:grid-cols-[1fr_1fr_1.8fr_auto] gap-2 items-end rounded-xl border border-line p-2.5">
-            <Campo rotulo="Início"><input type="date" value={p.inicio || ""} onChange={(e) => mudar(i, "inicio", e.target.value)} className="input" /></Campo>
-            <Campo rotulo="Fim"><input type="date" value={p.fim || ""} onChange={(e) => mudar(i, "fim", e.target.value)} className="input" /></Campo>
+          <div key={i} className="grid grid-cols-2 md:grid-cols-[1fr_1fr_auto_1.8fr_auto] gap-2 items-end rounded-xl border border-line p-2.5">
+            <Campo rotulo="Início"><CampoData valor={p.inicio} onSalvar={(v) => mudar(i, "inicio", v)} rotulo="Início" /></Campo>
+            <Campo rotulo="Fim"><CampoData valor={p.fim} onSalvar={(v) => mudar(i, "fim", v)} rotulo="Fim" /></Campo>
+            <BotaoPeriodo inicio={p.inicio} fim={p.fim} className="!h-10 !px-3" onEscolher={(a, b) => setLista((l) => l.map((x, k) => (k === i ? { ...x, inicio: a, fim: b } : x)))} />
             <Campo rotulo="Descrição (opcional)"><input value={p.descricao || ""} onChange={(e) => mudar(i, "descricao", e.target.value)} className="input" placeholder="Ex: shutdown anual da linha 3" /></Campo>
             <button onClick={() => setLista((x) => x.filter((_, k) => k !== i))} className="btn btn-fantasma text-red !py-2" aria-label="Remover período">✕</button>
             {p.inicio && p.fim && p.fim < p.inicio && <div className="col-span-full text-xs text-red">O fim precisa ser depois do início.</div>}

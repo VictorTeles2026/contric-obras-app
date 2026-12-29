@@ -285,7 +285,7 @@ const TEMAS = [
       [5, "Bolinha azul: arraste até outra etapa para criar DEPENDÊNCIA (a outra só começa depois desta). Clique com o botão direito na seta para excluí-la."],
       [6, "Nome da etapa (até 70 caracteres — o contador aparece perto do limite)."],
       [7, "Responsável: texto livre (ex.: Contric, Cliente / Contric, nome da pessoa); há sugestões."],
-      [8, "Datas de início e término. Abaixo aparecem dias corridos, dias úteis e feriados no período. Ano inválido fica vermelho e não é salvo."],
+      [8, "Datas de início e término: digite direto (dia, mês e ano; as barras entram sozinhas) ou use o botão do calendário: 1º clique = início, 2º clique = término (ou digite a Quantidade de dias, contando o dia do início), depois OK. O calendário mostra dias, dias úteis, fins de semana e feriados. A data digitada é conferida e salva ao sair do campo ou com Enter; data inválida fica vermelha e não é salva."],
       [9, "% concluído (0 a 100)."],
       [10, "Status: Não iniciada, Em andamento, Concluída, Parada."],
       [11, "Equipe: áreas responsáveis. Na macro, marcar uma equipe distribui para todas as sub-etapas."],

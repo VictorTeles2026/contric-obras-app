@@ -1,5 +1,6 @@
 "use client";
 
+import { CampoHora } from "./ui";
 import { horasComAlmoco } from "../lib/horas";
 import { JORNADA } from "../lib/constantes";
 import { nomeBaseAnexo } from "../lib/pdfRdo";
@@ -72,8 +73,8 @@ export function CamposRdoTecnico({ valor, onChange, pi, data, grande = false }) 
       <div className="flex flex-col gap-3">
         {secao(1, "Jornada e deslocamento")}
         <div className="grid grid-cols-2 gap-3">
-          <label className="block"><span className="rotulo">Início</span><input type="time" value={v.inicio} onChange={(e) => set({ inicio: e.target.value })} className={input} /></label>
-          <label className="block"><span className="rotulo">Fim</span><input type="time" value={v.fim} onChange={(e) => set({ fim: e.target.value })} className={input} /></label>
+          <label className="block"><span className="rotulo">Início</span><CampoHora aoVivo valor={v.inicio} onSalvar={(h) => set({ inicio: h })} className={input} /></label>
+          <label className="block"><span className="rotulo">Fim</span><CampoHora aoVivo valor={v.fim} onSalvar={(h) => set({ fim: h })} className={input} /></label>
         </div>
         <div className="rounded-xl bg-cyan/5 border border-cyan/20 px-3 py-2 text-sm">
           Execução técnica em campo: <strong className="text-cyan">{h.texto}</strong>

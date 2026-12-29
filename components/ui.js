@@ -125,6 +125,54 @@ export function Campo({ rotulo, dica, children, className = "" }) {
   );
 }
 
+// Horário sempre em 24h. O campo nativo do navegador seguia o idioma dele e podia mostrar AM/PM.
+// "0730", "730", "7:30", "7h30" ou "7" → "07:30" / "07:00"; "" = vazio; null = inválido
+function lerHora(texto) {
+  const s = String(texto || "").trim().toLowerCase();
+  if (!s) return "";
+  const m = /^(\d{1,2})(?:[:h.](\d{2})?)?$/.exec(s) || /^(\d{1,2})(\d{2})$/.exec(s);
+  if (!m) return null;
+  const h = Number(m[1]), min = Number(m[2] || 0);
+  return h <= 23 && min <= 59 ? `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}` : null;
+}
+// Padrão: só avisa (onSalvar) ao sair do campo ou com Enter. `aoVivo`: para formulários com botão Salvar e
+// totais na tela — avisa enquanto digita ("" até o horário ficar completo), como fazia o campo nativo.
+export function CampoHora({ valor, onSalvar, aoVivo = false, disabled, rotulo, className = "" }) {
+  const v = String(valor || "").slice(0, 5);
+  const [texto, setTexto] = useState(v);
+  const [erro, setErro] = useState(false);
+  const foco = useRef(false), sujo = useRef(false);
+  const atual = useRef({}); atual.current = { v, texto, onSalvar };
+  useEffect(() => { if (!foco.current) { setTexto((t) => (v === "" && lerHora(t) === null ? t : v)); if (v) setErro(false); sujo.current = false; } }, [v]);
+  // saiu da tela com um horário válido ainda não salvo: salva
+  useEffect(() => () => {
+    if (!sujo.current || aoVivo) return;
+    const h = lerHora(atual.current.texto);
+    if (h !== null && h !== atual.current.v) atual.current.onSalvar(h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const digitar = (novo) => {
+    let t = novo.replace(/[h.]/gi, ":").replace(/[^\d:]/g, "").replace(/:{2,}/g, ":").slice(0, 5);
+    if (novo.length > texto.length && /^\d{2}$/.test(t)) t = t[0] > "2" ? `0${t[0]}:${t[1]}` : `${t}:`;
+    sujo.current = true; setErro(false); setTexto(t);
+    if (aoVivo) { const h = t.length === 5 ? lerHora(t) || "" : ""; if (h !== v) onSalvar(h); }
+  };
+  const conferir = async () => {
+    foco.current = false;
+    if (!sujo.current) { setTexto(v); return; }
+    const h = lerHora(texto);
+    if (h === null) { setErro(true); return; }
+    sujo.current = false; setErro(false); setTexto(h);
+    if (h !== v && (await onSalvar(h)) === false && !foco.current) setTexto(atual.current.v);
+  };
+  return (
+    <input type="text" inputMode="numeric" autoComplete="off" placeholder="hh:mm" maxLength={5} value={texto} disabled={disabled} aria-label={rotulo} aria-invalid={erro}
+      title={erro ? "Horário inválido — use de 00:00 a 23:59" : undefined}
+      onFocus={(e) => { foco.current = true; e.target.select(); }} onChange={(e) => digitar(e.target.value)} onBlur={conferir}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
+      className={`input ${className} ${erro ? "!border-red !text-red" : ""}`} />
+  );
+}
 export function Aviso({ tipo = "info", children, className = "" }) {
   const estilos = {
     info: "bg-cyan/5 border-cyan/25 text-navysoft",
@@ -279,7 +327,7 @@ export function TelaAcessoNegado({ mensagem, onSair }) {
 // e cobertos por elementos vizinhos (linhas seguintes, barras fixas). Agora o painel é
 // renderizado direto no <body>, com posição fixa calculada a partir do botão (ancoraRef).
 // Se não houver espaço embaixo, abre para cima. Fecha ao clicar fora, com Esc e ao rolar a página para longe.
-export function PainelSuspenso({ ancoraRef, aberto, onFechar, largura = 256, alturaMax = 288, children, className = "" }) {
+export function PainelSuspenso({ ancoraRef, aberto, onFechar, largura = 256, alturaMax = 288, alturaMin = 180, children, className = "" }) {
   const painelRef = useRef(null);
   const [pos, setPos] = useState(null);
 
@@ -290,7 +338,7 @@ export function PainelSuspenso({ ancoraRef, aberto, onFechar, largura = 256, alt
     const vw = window.innerWidth, vh = window.innerHeight, margem = 8;
     const w = Math.min(largura, vw - 2 * margem);
     const espacoAbaixo = vh - r.bottom - margem, espacoAcima = r.top - margem;
-    const abrirParaCima = espacoAbaixo < Math.min(alturaMax, 180) && espacoAcima > espacoAbaixo;
+    const abrirParaCima = espacoAbaixo < Math.min(alturaMax, alturaMin) && espacoAcima > espacoAbaixo;
     const altura = Math.max(120, Math.min(alturaMax, abrirParaCima ? espacoAcima - 4 : espacoAbaixo - 4));
     const left = Math.min(Math.max(margem, r.left), vw - w - margem);
     setPos({ left, width: w, maxHeight: altura, ...(abrirParaCima ? { bottom: vh - r.top + 4 } : { top: r.bottom + 4 }) });
