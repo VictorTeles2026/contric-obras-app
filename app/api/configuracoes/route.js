@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { identificar, rotaSegura, permissoesDe } from "../../../lib/authServidor";
+import crypto from "crypto";
+import { identificar, rotaSegura, permissoesDe, supabaseAdmin } from "../../../lib/authServidor";
+import { statusDoPi, PRAZOS } from "../../../lib/constantes";
+
+export const dynamic = "force-dynamic"; // nunca guardar respostas em cache
 
 // Configurações estruturais — SOMENTE Master. Tudo vai para a Auditoria.
 const CHAVES = ["equipes", "funcoes", "categorias_ocorrencia", "tipos_recurso", "unidades", "classificacoes_doc", "prazos", "feriados_extras", "status_etapa", "status_pi", "jornada", "alertas", "modelo_email"];
@@ -24,6 +28,87 @@ function limparModelo(m) {
   }).filter((e) => e.nome);
   return { id: txt(m?.id, 60) || `m${Date.now()}`, nome: txt(m?.nome, 80), descricao: txt(m?.descricao, 240), etapas };
 }
+
+// ======================= JARVIS PÚBLICO (link aberto, somente leitura) =======================
+// configuracoes.jarvis_publico = { ativo, id }. O código do link NÃO fica no banco (a tabela é lida por qualquer
+// pessoa logada, inclusive clientes): é calculado aqui a partir do id + a chave do servidor. Novo id = link novo.
+const CHAVE_JARVIS = "jarvis_publico";
+const codigoJarvis = (id) => crypto.createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY).update(`jarvis-publico:${id}`).digest("base64url").slice(0, 32);
+const codigoConfere = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+async function lerTudo(montar) {
+  const saida = [];
+  for (let p = 0; p < 100; p++) {
+    const { data, error } = await montar().range(p * 1000, p * 1000 + 999);
+    if (error) throw new Error(error.message);
+    saida.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return saida;
+}
+
+// Só o que a tela pública usa: PIs abertos (e as obras deles), etapas e CONTAGENS. Não vão: valores em R$, custos,
+// material, horas, nomes de responsáveis, documentos nem textos de RDO/ocorrência.
+async function dadosJarvisPublico(admin) {
+  const opcional = (p) => p.catch(() => []); // tabela que o banco ainda não tem não derruba a tela
+  const [todosPis, todasEtapas, rdos, ocs, horas, solic, deps, cfg] = await Promise.all([
+    lerTudo(() => admin.from("pis").select("*").order("id")),
+    lerTudo(() => admin.from("etapas").select("*").order("id")),
+    opcional(lerTudo(() => admin.from("rdos").select("id,pi_id").eq("status", "pendente").order("id"))),
+    opcional(lerTudo(() => admin.from("ocorrencias").select("id,pi_id,rdo_id").eq("status", "pendente").order("id"))),
+    opcional(lerTudo(() => admin.from("apontamentos_horas").select("id,pi_id,entrada,saida").eq("status", "pendente").order("id"))),
+    opcional(lerTudo(() => admin.from("solicitacoes_alteracao_cronograma").select("id,etapa_id,status").like("status", "pendente%").order("id"))),
+    opcional(lerTudo(() => admin.from("etapa_dependencias").select("etapa_id,depende_de_etapa_id").order("etapa_id").order("depende_de_etapa_id"))),
+    admin.from("configuracoes").select("chave,valor").in("chave", ["avanco_diario", "prazos"]).then((r) => r.data || []),
+  ]);
+  const existe = new Set(todosPis.map((p) => p.id));
+  const principais = new Set(todosPis.filter((p) => !(p.pi_pai_id && existe.has(p.pi_pai_id)) && statusDoPi(p) === "ativo").map((p) => p.id));
+  const pis = todosPis.filter((p) => principais.has(p.id) || principais.has(p.pi_pai_id)).map((p) => ({
+    id: p.id, codigo: p.codigo, cliente: p.cliente, projeto: p.projeto, status: p.status, status_operacional: p.status_operacional, prazo: p.prazo, pi_pai_id: p.pi_pai_id || null,
+    periodos_cliente: (Array.isArray(p.periodos_cliente) ? p.periodos_cliente : []).map((x) => ({ inicio: x?.inicio, fim: x?.fim, tipo: x?.tipo })),
+  }));
+  const ids = new Set(pis.map((p) => p.id));
+  const etapas = todasEtapas.filter((e) => !e.rota_inativa && ids.has(e.pi_id)).map((e) => ({
+    id: e.id, pi_id: e.pi_id, nome: e.nome, parent_etapa_id: e.parent_etapa_id, ordem: e.ordem, created_at: e.created_at, status: e.status, percentual: e.percentual,
+    data_prevista_inicio: e.data_prevista_inicio, data_prevista_fim: e.data_prevista_fim, hora_inicio: e.hora_inicio, hora_fim: e.hora_fim, medicao: !!e.medicao,
+  }));
+  const piDaEtapa = new Map(etapas.map((e) => [e.id, e.pi_id]));
+  const contagens = {};
+  const soma = (piId, campo) => { if (!ids.has(piId)) return; const c = (contagens[piId] ||= { pend: 0, rdoAprov: 0, ocAprov: 0 }); c.pend++; if (campo) c[campo]++; };
+  rdos.forEach((r) => soma(r.pi_id, "rdoAprov"));
+  ocs.filter((o) => !o.rdo_id).forEach((o) => soma(o.pi_id, "ocAprov"));
+  horas.filter((h) => !(h.entrada && !h.saida)).forEach((h) => soma(h.pi_id));
+  solic.forEach((s) => soma(piDaEtapa.get(s.etapa_id)));
+  const valor = (k) => cfg.find((c) => c.chave === k)?.valor || {};
+  const fotos = Object.fromEntries(Object.entries(valor("avanco_diario")).map(([dia, f]) => [dia, Object.fromEntries(Object.entries(f || {}).filter(([id]) => ids.has(id)))]));
+  return { pis, etapas, contagens, fotos, deps: deps.filter((d) => piDaEtapa.has(d.etapa_id) && piDaEtapa.has(d.depende_de_etapa_id)),
+    prazoMedicoes: Number(valor("prazos").medicoes) || PRAZOS.medicoes, atualizado: new Date().toISOString() };
+}
+
+// vários visitantes ao mesmo tempo dividem a mesma leitura do banco por 45 s; o "ativo" é conferido em toda chamada
+let guardado = { em: 0, promessa: null };
+export const GET = async (req) => {
+  const resposta = (corpo, status = 200) => NextResponse.json(corpo, { status, headers: { "Cache-Control": "no-store" } });
+  try {
+    const codigo = req.headers.get("x-jarvis-codigo") || "";
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.NEXT_PUBLIC_SUPABASE_URL) return resposta({ error: "Servidor sem configuração." }, 500);
+    const admin = supabaseAdmin();
+    const { data: linha, error } = await admin.from("configuracoes").select("valor").eq("chave", CHAVE_JARVIS).maybeSingle();
+    if (error) throw new Error(error.message);
+    const cfg = linha?.valor;
+    // desativado e código errado dão a mesma resposta
+    if (!cfg?.ativo || !cfg.id || !codigoConfere(codigo, codigoJarvis(cfg.id))) return resposta({ error: "Link não disponível." }, 404);
+    if (!guardado.promessa || Date.now() - guardado.em > 45000) {
+      const promessa = dadosJarvisPublico(admin);
+      guardado = { em: Date.now(), promessa };
+      promessa.catch(() => { if (guardado.promessa === promessa) guardado = { em: 0, promessa: null }; });
+    }
+    return resposta(await guardado.promessa);
+  } catch (e) {
+    console.error("jarvis público", e);
+    return resposta({ error: "Não foi possível carregar agora." }, 500); // sem detalhes internos: a rota é aberta
+  }
+};
 
 export const POST = rotaSegura(async (req) => {
   const { admin, interno, resposta } = await identificar(req);
@@ -60,6 +145,21 @@ export const POST = rotaSegura(async (req) => {
 
   if (interno?.perfil !== "master") return NextResponse.json({ error: "Somente o Master altera as configurações." }, { status: 403 });
   const erroTabela = (e) => NextResponse.json({ error: /configuracoes/.test(e.message) ? "Rode o script configuracoes.sql no Supabase." : e.message }, { status: 400 });
+
+  // ---- link público do Jarvis: ver | ativar | desativar | novo (troca o link; o antigo para de funcionar) ----
+  if (b.acao === "jarvis_publico") {
+    if (!["ver", "ativar", "desativar", "novo"].includes(b.op)) return NextResponse.json({ error: "Ação inválida." }, { status: 400 });
+    const { data: linha, error: e0 } = await admin.from("configuracoes").select("valor").eq("chave", CHAVE_JARVIS).maybeSingle();
+    if (e0) return erroTabela(e0);
+    let cfg = linha?.valor || {};
+    if (b.op !== "ver") {
+      cfg = { ativo: b.op !== "desativar", id: b.op === "novo" || !cfg.id ? crypto.randomUUID() : cfg.id };
+      const { error } = await admin.from("configuracoes").upsert({ chave: CHAVE_JARVIS, valor: cfg, atualizado_por: interno.nome, atualizado_em: new Date().toISOString() }, { onConflict: "chave" });
+      if (error) return erroTabela(error);
+      await log("Link público do Jarvis", { ativar: "Habilitou a visualização pública", desativar: "Desabilitou a visualização pública", novo: "Gerou um novo link (o anterior deixou de funcionar)" }[b.op]);
+    }
+    return NextResponse.json({ ok: true, ativo: !!cfg.ativo, codigo: cfg.ativo && cfg.id ? codigoJarvis(cfg.id) : null });
+  }
 
   // ---- salvar uma lista/valor ----
   if (b.acao === "salvar") {

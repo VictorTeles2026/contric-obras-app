@@ -18,7 +18,13 @@ const nextConfig = {
         { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }, // sempre HTTPS
         { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(), payment=()" },
       ],
-    }];
+    },
+    // link público do Jarvis: fora do Google e sem repassar o endereço a outros sites
+    { source: "/jarvis/:codigo", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Referrer-Policy", value: "no-referrer" }] }];
+  },
+  // /jarvis/<código> abre a mesma página do Dashboard, que mostra só o Jarvis público (app/dashboard/page.js)
+  async rewrites() {
+    return [{ source: "/jarvis/:codigo", destination: "/dashboard" }];
   },
   async redirects() {
     return [{ source: "/utilizacao-recursos", destination: "/recursos?aba=utilizacao", permanent: false }];

@@ -1092,12 +1092,16 @@ function SelecionarPisModal({ pis, selecionados, onConfirmar, onCancelar }) {
 // fins de semana sombreados, faixas de parada/shutdown do cliente e setas de dependência (fim → início).
 const ESCALAS_GANTT = [["dia", "Dias (com horários)", 96], ["semana", "Semanas", 12], ["mes", "Meses", 4]];
 const DIA_G = 86400000;
-function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
+function GanttVisao(props) {
   const { dados: deps } = useTabela("etapa_dependencias");
+  return <GanttDesenho {...props} deps={deps} />;
+}
+// só o desenho, sem consultar o banco (usado também no Jarvis público). compacto: celular (só etapa e %)
+export function GanttDesenho({ pis, todosPis, etapas, deps, rotaAlt = () => null, compacto = false, altura = "max(360px, calc(100dvh - 230px))" }) {
   const [escalaG, setEscalaG] = useState("semana");
   const [fechados, setFechados] = useState({}); // ids de etapas recolhidas
   const pxDia = ESCALAS_GANTT.find(([v]) => v === escalaG)[2];
-  const LINHA = 26, COLS = 470;
+  const LINHA = 26, COLS = compacto ? 190 : 470, GRADE = compacto ? "minmax(0,1fr) 34px" : "44px 1fr 62px 62px 40px 38px";
   const ord = (a, b) => (a.ordem ?? 999999) - (b.ordem ?? 999999) || String(a.created_at || "").localeCompare(String(b.created_at || ""));
   // linhas: PI (resumo) → macro → sub → detalhamento, com numeração EDT
   const linhas = [];
@@ -1133,6 +1137,7 @@ function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
     if (escalaG === "dia") baixo.push({ x: d * pxDia, rot: dt.getDate(), fds: dt.getDay() === 0 || dt.getDay() === 6 });
     else if (escalaG === "semana" && dt.getDay() === 1) baixo.push({ x: d * pxDia, rot: dt.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) });
   }
+  if (meses.length > 1 && meses[1].x < 110) meses.shift(); // mês com poucos dias no começo: o nome ficaria por cima do seguinte
   const idx = Object.fromEntries(linhas.map((l, i) => [l.id, i]));
   const xHoje = ((Date.now() - min) / DIA_G) * pxDia; // na hora atual
   // paradas/shutdown do cliente (do PI e do PI Pai)
@@ -1150,17 +1155,17 @@ function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
     const dd = x2 - 8 >= x1 + 8 ? `M${x1},${y1} H${x2 - 8} V${y2} H${x2 - 3}` : `M${x1},${y1} H${meio} V${y1 + (y2 > y1 ? LINHA / 2 : -LINHA / 2)} H${x2 - 12} V${y2} H${x2 - 3}`;
     return { k: `${d.depende_de_etapa_id}-${d.etapa_id}`, dd, atraso: x2 < x1 };
   }).filter(Boolean);
-  const fmt = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/").slice(0, 8) : "—");
+  const fmt = (iso) => (iso ? iso.slice(2, 10).split("-").reverse().join("/") : "—"); // dd/mm/aa
   const dur = (l) => (l.ini && l.fim ? Math.round((tsLocal(l.fim) - tsLocal(l.ini)) / DIA_G) + 1 : "—");
   const alternar = (id) => setFechados((p) => ({ ...p, [id]: !p[id] }));
   const rolarRef = useRef(null);
-  useEffect(() => { if (rolarRef.current) rolarRef.current.scrollLeft = Math.max(0, xHoje - 200); }, [escalaG, pis.length]);
+  useEffect(() => { if (rolarRef.current) rolarRef.current.scrollLeft = Math.max(0, xHoje - (compacto ? 70 : 200)); }, [escalaG, pis.length, compacto]);
   return (
     <div className="cartao overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-line text-xs">
         <span className="text-muted">Escala:</span>
         {ESCALAS_GANTT.map(([v, l]) => <button key={v} onClick={() => setEscalaG(v)} className={`btn btn-sm !py-1 ${escalaG === v ? "btn-primario" : "btn-contorno"}`}>{l}</button>)}
-        <button onClick={() => { if (rolarRef.current) rolarRef.current.scrollLeft = Math.max(0, xHoje - 200); }} className="btn btn-contorno btn-sm !py-1 !border-red/40 !text-red">Hoje</button>
+        <button onClick={() => { if (rolarRef.current) rolarRef.current.scrollLeft = Math.max(0, xHoje - (compacto ? 70 : 200)); }} className="btn btn-contorno btn-sm !py-1 !border-red/40 !text-red">Hoje</button>
         <span className="ml-auto flex flex-wrap items-center gap-3 text-muted">
           <span className="flex items-center gap-1"><span className="inline-block w-5 h-2 rounded-sm bg-[#1d3557]" /> resumo</span>
           <span className="flex items-center gap-1"><span className="inline-block w-5 h-2.5 rounded-sm bg-cyan/40 relative overflow-hidden"><span className="absolute inset-y-0 left-0 w-1/2 bg-cyan" /></span> progresso</span>
@@ -1169,13 +1174,13 @@ function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
           {faixas.length > 0 && <span className="flex items-center gap-1"><span className="inline-block w-4 h-3" style={{ background: "rgba(21,128,61,.25)" }} /> parada/shutdown</span>}
         </span>
       </div>
-      <div ref={rolarRef} className="overflow-auto rolagem-linha-tempo overscroll-contain" style={{ maxHeight: "max(360px, calc(100dvh - 230px))" }}>
+      <div ref={rolarRef} className="overflow-auto rolagem-linha-tempo overscroll-contain" style={{ maxHeight: altura }}>
         <div className="relative" style={{ width: COLS + largura }}>
           {/* cabeçalho */}
           <div className="flex sticky top-0 z-30 bg-white border-b border-line" style={{ height: 40 }}>
             <div className="sticky left-0 z-40 bg-white border-r border-line grid items-end pb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted"
-              style={{ width: COLS, gridTemplateColumns: "44px 1fr 62px 62px 40px 38px" }}>
-              <span>EDT</span><span>Etapa</span><span>Início</span><span>Término</span><span className="text-right">Dias</span><span className="text-right">%</span>
+              style={{ width: COLS, gridTemplateColumns: GRADE }}>
+              {!compacto && <span>EDT</span>}<span>Etapa</span>{!compacto && <><span>Início</span><span>Término</span><span className="text-right">Dias</span></>}<span className="text-right">%</span>
             </div>
             <div className="relative" style={{ width: largura }}>
               {meses.map((m, i) => <div key={i} className="absolute top-0 h-5 border-l border-line pl-1 text-[11px] font-semibold text-textmain whitespace-nowrap capitalize" style={{ left: m.x }}>{m.rot}</div>)}
@@ -1200,17 +1205,19 @@ function GanttVisao({ pis, todosPis, etapas, rotaAlt = () => null }) {
               return (
                 <div key={l.id} className={`flex border-b border-line/50 ${l.tipo === "pi" ? "bg-panel" : "hover:bg-cyan/5"}`} style={{ height: LINHA, boxShadow: rotaAlt(l.pi.id) ? "inset 4px 0 0 #E8590C" : undefined }}>
                   <div className={`sticky left-0 z-20 border-r border-line grid items-center px-2 text-xs ${l.tipo === "pi" ? "bg-panel font-bold" : "bg-white"}`}
-                    style={{ width: COLS, gridTemplateColumns: "44px 1fr 62px 62px 40px 38px" }}>
-                    <span className="font-mono text-[10px] text-muteddim truncate">{l.edt}</span>
+                    style={{ width: COLS, gridTemplateColumns: GRADE }}>
+                    {!compacto && <span className="font-mono text-[10px] text-muteddim truncate">{l.edt}</span>}
                     <span className={`truncate flex items-center gap-1 ${l.resumo ? "font-semibold" : ""}`} style={{ paddingLeft: Math.max(0, l.nivel) * 14 }} title={l.nome}>
                       {l.resumo ? <button onClick={() => alternar(l.id)} className="w-3.5 text-cyan shrink-0" aria-label={fechados[l.id] ? "Expandir" : "Recolher"}>{fechados[l.id] ? "▸" : "▾"}</button> : <span className="w-3.5 shrink-0" />}
                       <span className="truncate">{l.nome}</span>
                       {l.tipo === "pi" && rotaAlt(l.pi.id) && <span className="shrink-0 text-[10px] font-bold rounded px-1.5 bg-[#E8590C] text-white">ALTERNATIVA · {rotaAlt(l.pi.id)}</span>}
-                      {(l.e?.hora_inicio || l.e?.hora_fim) && <span className="text-[10px] text-muteddim shrink-0">{String(l.e.hora_inicio || "?").slice(0, 5)}–{String(l.e.hora_fim || "?").slice(0, 5)}</span>}
+                      {!compacto && (l.e?.hora_inicio || l.e?.hora_fim) && <span className="text-[10px] text-muteddim shrink-0">{String(l.e.hora_inicio || "?").slice(0, 5)}–{String(l.e.hora_fim || "?").slice(0, 5)}</span>}
                     </span>
-                    <span className="font-mono text-[10px]">{fmt(l.ini)}</span>
-                    <span className="font-mono text-[10px]">{fmt(l.fim)}</span>
-                    <span className="font-mono text-[10px] text-right">{dur(l)}</span>
+                    {!compacto && <>
+                      <span className="font-mono text-[10px]">{fmt(l.ini)}</span>
+                      <span className="font-mono text-[10px]">{fmt(l.fim)}</span>
+                      <span className="font-mono text-[10px] text-right">{dur(l)}</span>
+                    </>}
                     <span className="font-mono text-[10px] text-right tabular-nums">{Math.round(l.pct)}%</span>
                   </div>
                   <div className="relative" style={{ width: largura }}>
