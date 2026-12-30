@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { identificar, rotaSegura, permissoesDe, supabaseAdmin } from "../../../lib/authServidor";
-import { statusDoPi, PRAZOS } from "../../../lib/constantes";
+import { PRAZOS } from "../../../lib/constantes";
 
 export const dynamic = "force-dynamic"; // nunca guardar respostas em cache
 
@@ -30,11 +30,21 @@ function limparModelo(m) {
 }
 
 // ======================= JARVIS PÚBLICO (link aberto, somente leitura) =======================
-// configuracoes.jarvis_publico = { ativo, id }. O código do link NÃO fica no banco (a tabela é lida por qualquer
+// configuracoes.jarvis_publico = { ativo, id, vista, por, em }. `vista` = configuração da tela do Master no momento em que
+// gerou o link (PIs, indicadores, ordem, tamanhos, visual); só muda ao gerar outro link. O código do link NÃO fica no banco (a tabela é lida por qualquer
 // pessoa logada, inclusive clientes): é calculado aqui a partir do id + a chave do servidor. Novo id = link novo.
 const CHAVE_JARVIS = "jarvis_publico";
 const codigoJarvis = (id) => crypto.createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY).update(`jarvis-publico:${id}`).digest("base64url").slice(0, 32);
 const codigoConfere = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+const IND_PUBLICOS = ["avanco", "ritmo", "ontem", "atrasadas"]; // material e horas nunca vão para o link
+function limparVista(v) {
+  const ids = (l) => [...new Set((Array.isArray(l) ? l : []).map(String).filter((x) => /^[\w-]{1,64}$/.test(x)))].slice(0, 2000);
+  const pis = ids(v?.pis), tamanhos = {}, num = (n, a, b) => (Number.isFinite(n) ? { v: Math.max(a, Math.min(b, Math.round(n))) } : null);
+  pis.forEach((id) => { const t = v?.tamanhos?.[id], w = num(t?.w, 2, 12), h = num(t?.h, 80, 900); if (w || h) tamanhos[id] = { ...(w && { w: w.v }), ...(h && { h: h.v }) }; });
+  return { pis, ordem: ids(v?.ordem).filter((id) => pis.includes(id)), tamanhos, indicadores: IND_PUBLICOS.filter((k) => (v?.indicadores || []).includes(k)),
+    porTela: num(v?.porTela, 1, 50)?.v || 40, tema: v?.tema === "escuro" ? "escuro" : "claro", graficos: v?.graficos === true };
+}
 
 async function lerTudo(montar) {
   const saida = [];
@@ -47,9 +57,9 @@ async function lerTudo(montar) {
   return saida;
 }
 
-// Só o que a tela pública usa: PIs abertos (e as obras deles), etapas e CONTAGENS. Não vão: valores em R$, custos,
+// Só o que a tela pública usa: os PIs gravados no link (e as obras deles), etapas e CONTAGENS. Não vão: valores em R$, custos,
 // material, horas, nomes de responsáveis, documentos nem textos de RDO/ocorrência.
-async function dadosJarvisPublico(admin) {
+async function dadosJarvisPublico(admin, vista) {
   const opcional = (p) => p.catch(() => []); // tabela que o banco ainda não tem não derruba a tela
   const [todosPis, todasEtapas, rdos, ocs, horas, solic, deps, cfg] = await Promise.all([
     lerTudo(() => admin.from("pis").select("*").order("id")),
@@ -61,8 +71,7 @@ async function dadosJarvisPublico(admin) {
     opcional(lerTudo(() => admin.from("etapa_dependencias").select("etapa_id,depende_de_etapa_id").order("etapa_id").order("depende_de_etapa_id"))),
     admin.from("configuracoes").select("chave,valor").in("chave", ["avanco_diario", "prazos"]).then((r) => r.data || []),
   ]);
-  const existe = new Set(todosPis.map((p) => p.id));
-  const principais = new Set(todosPis.filter((p) => !(p.pi_pai_id && existe.has(p.pi_pai_id)) && statusDoPi(p) === "ativo").map((p) => p.id));
+  const principais = new Set(vista.pis);
   const pis = todosPis.filter((p) => principais.has(p.id) || principais.has(p.pi_pai_id)).map((p) => ({
     id: p.id, codigo: p.codigo, cliente: p.cliente, projeto: p.projeto, status: p.status, status_operacional: p.status_operacional, prazo: p.prazo, pi_pai_id: p.pi_pai_id || null,
     periodos_cliente: (Array.isArray(p.periodos_cliente) ? p.periodos_cliente : []).map((x) => ({ inicio: x?.inicio, fim: x?.fim, tipo: x?.tipo })),
@@ -80,13 +89,13 @@ async function dadosJarvisPublico(admin) {
   horas.filter((h) => !(h.entrada && !h.saida)).forEach((h) => soma(h.pi_id));
   solic.forEach((s) => soma(piDaEtapa.get(s.etapa_id)));
   const valor = (k) => cfg.find((c) => c.chave === k)?.valor || {};
-  const fotos = Object.fromEntries(Object.entries(valor("avanco_diario")).map(([dia, f]) => [dia, Object.fromEntries(Object.entries(f || {}).filter(([id]) => ids.has(id)))]));
-  return { pis, etapas, contagens, fotos, deps: deps.filter((d) => piDaEtapa.has(d.etapa_id) && piDaEtapa.has(d.depende_de_etapa_id)),
+  const fotos = !vista.graficos && !vista.indicadores.includes("ontem") ? {} : Object.fromEntries(Object.entries(valor("avanco_diario")).map(([dia, f]) => [dia, Object.fromEntries(Object.entries(f || {}).filter(([id]) => ids.has(id)))]));
+  return { vista: { ...vista, pis: undefined }, pis, etapas, contagens, fotos, deps: deps.filter((d) => piDaEtapa.has(d.etapa_id) && piDaEtapa.has(d.depende_de_etapa_id)),
     prazoMedicoes: Number(valor("prazos").medicoes) || PRAZOS.medicoes, atualizado: new Date().toISOString() };
 }
 
 // vários visitantes ao mesmo tempo dividem a mesma leitura do banco por 45 s; o "ativo" é conferido em toda chamada
-let guardado = { em: 0, promessa: null };
+let guardado = { em: 0, id: null, promessa: null };
 export const GET = async (req) => {
   const resposta = (corpo, status = 200) => NextResponse.json(corpo, { status, headers: { "Cache-Control": "no-store" } });
   try {
@@ -97,11 +106,11 @@ export const GET = async (req) => {
     if (error) throw new Error(error.message);
     const cfg = linha?.valor;
     // desativado e código errado dão a mesma resposta
-    if (!cfg?.ativo || !cfg.id || !codigoConfere(codigo, codigoJarvis(cfg.id))) return resposta({ error: "Link não disponível." }, 404);
-    if (!guardado.promessa || Date.now() - guardado.em > 45000) {
-      const promessa = dadosJarvisPublico(admin);
-      guardado = { em: Date.now(), promessa };
-      promessa.catch(() => { if (guardado.promessa === promessa) guardado = { em: 0, promessa: null }; });
+    if (!cfg?.ativo || !cfg.id || !cfg.vista || !codigoConfere(codigo, codigoJarvis(cfg.id))) return resposta({ error: "Link não disponível." }, 404);
+    if (!guardado.promessa || guardado.id !== cfg.id || Date.now() - guardado.em > 45000) {
+      const promessa = dadosJarvisPublico(admin, cfg.vista);
+      guardado = { em: Date.now(), id: cfg.id, promessa };
+      promessa.catch(() => { if (guardado.promessa === promessa) guardado = { em: 0, id: null, promessa: null }; });
     }
     return resposta(await guardado.promessa);
   } catch (e) {
@@ -153,12 +162,19 @@ export const POST = rotaSegura(async (req) => {
     if (e0) return erroTabela(e0);
     let cfg = linha?.valor || {};
     if (b.op !== "ver") {
-      cfg = { ativo: b.op !== "desativar", id: b.op === "novo" || !cfg.id ? crypto.randomUUID() : cfg.id };
+      // a configuração da tela só é gravada ao gerar um link; desabilitar e habilitar de novo mantém link e configuração
+      if (b.op === "novo" || (b.op === "ativar" && !cfg.vista)) {
+        const vista = limparVista(b.vista);
+        if (!vista.pis.length) return NextResponse.json({ error: "Não há nenhum PI na sua tela. Ajuste o filtro antes de gerar o link." }, { status: 400 });
+        cfg = { ...cfg, id: b.op === "novo" || !cfg.id ? crypto.randomUUID() : cfg.id, vista, por: interno.nome, em: new Date().toISOString() };
+      }
+      cfg = { ...cfg, ativo: b.op !== "desativar" };
       const { error } = await admin.from("configuracoes").upsert({ chave: CHAVE_JARVIS, valor: cfg, atualizado_por: interno.nome, atualizado_em: new Date().toISOString() }, { onConflict: "chave" });
       if (error) return erroTabela(error);
       await log("Link público do Jarvis", { ativar: "Habilitou a visualização pública", desativar: "Desabilitou a visualização pública", novo: "Gerou um novo link (o anterior deixou de funcionar)" }[b.op]);
     }
-    return NextResponse.json({ ok: true, ativo: !!cfg.ativo, codigo: cfg.ativo && cfg.id ? codigoJarvis(cfg.id) : null });
+    const ativo = !!(cfg.ativo && cfg.id && cfg.vista);
+    return NextResponse.json({ ok: true, ativo, codigo: ativo ? codigoJarvis(cfg.id) : null, gravado: cfg.vista ? { pis: cfg.vista.pis.length, por: cfg.por, em: cfg.em } : null });
   }
 
   // ---- salvar uma lista/valor ----

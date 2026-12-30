@@ -613,7 +613,8 @@ function DetalhePublico({ cartao, pis, etapas, deps, tema, onFechar }) {
 }
 
 // ---- botão do Master: habilitar/desabilitar o link público ----
-function BotaoLinkPublico() {
+// montarVista: devolve a configuração atual da tela, gravada no servidor só ao gerar um link
+function BotaoLinkPublico({ montarVista }) {
   const [aberto, setAberto] = useState(false);
   const [cfg, setCfg] = useState(null); // { ativo, codigo }
   const [erro, setErro] = useState("");
@@ -622,7 +623,7 @@ function BotaoLinkPublico() {
   const [confirmar, setConfirmar] = useState(false);
   const chamar = async (op) => {
     setOcupado(true); setErro(""); setCopiado(false); setConfirmar(false);
-    const { ok, json } = await chamarApi("/api/configuracoes", { acao: "jarvis_publico", op });
+    const { ok, json } = await chamarApi("/api/configuracoes", { acao: "jarvis_publico", op, ...(op === "ativar" || op === "novo" ? { vista: montarVista() } : {}) });
     if (ok) setCfg(json); else setErro(json.error || "Não foi possível concluir.");
     setOcupado(false);
   };
@@ -638,7 +639,8 @@ function BotaoLinkPublico() {
       </button>
       {aberto && (
         <div className="absolute right-0 max-sm:right-auto max-sm:left-0 top-full mt-1 z-20 w-[min(400px,88vw)] border border-[color:var(--jv-ac)] bg-[color:var(--jv-pop)] p-3 text-[11px] text-[color:var(--jv-t2)] shadow-[0_0_24px_rgba(41,211,255,.25)]">
-          <div className="leading-relaxed">Quem tiver o link vê este painel <b>sem usuário e senha</b>: PIs abertos com cliente e projeto, cronograma em Gantt e etapas em atraso. Valores, material, horas e nomes de responsáveis não aparecem.</div>
+          <div className="leading-relaxed">Quem tiver o link vê este painel <b>sem usuário e senha</b>, do jeito que a sua tela estava quando o link foi gerado: mesmos PIs, indicadores, ordem, tamanhos e visual. O que você mudar depois não altera o link. Valores, material, horas e nomes de responsáveis não aparecem.</div>
+          {cfg?.gravado && <div className="mt-2 text-[color:var(--jv-t5)]">LINK GERADO COM {cfg.gravado.pis} PI(s){cfg.gravado.por ? ` · ${cfg.gravado.por}` : ""} · {new Date(cfg.gravado.em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</div>}
           {erro && <div className="mt-2" style={{ color: "#ff6b78" }} role="alert">{erro}</div>}
           {link && <div className="flex gap-1.5 mt-2">
             <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Link público" className="flex-1 min-w-0 bg-transparent border border-[color:var(--jv-bd)] px-2 py-1.5 text-[color:var(--jv-t0)] outline-none" />
@@ -646,11 +648,11 @@ function BotaoLinkPublico() {
           </div>}
           <div className="flex flex-wrap gap-1.5 mt-2">
             <button onClick={() => chamar(cfg?.ativo ? "desativar" : "ativar")} disabled={ocupado || !cfg} className={`${bt} flex-1 !border-[color:var(--jv-ac)] text-[color:var(--jv-t0)]`}>{ocupado ? "AGUARDE..." : cfg?.ativo ? "DESABILITAR" : "HABILITAR"}</button>
-            {cfg?.ativo && !confirmar && <button onClick={() => setConfirmar(true)} disabled={ocupado} className={bt}>TROCAR O LINK</button>}
+            {cfg?.ativo && !confirmar && <button onClick={() => setConfirmar(true)} disabled={ocupado} className={bt}>GERAR OUTRO LINK</button>}
           </div>
           {confirmar && <div className="mt-2 border border-[#ffb547] p-2">
-            O link atual para de funcionar para todos. Trocar?
-            <div className="flex gap-1.5 mt-1.5"><button onClick={() => chamar("novo")} className={bt}>SIM, TROCAR</button><button onClick={() => setConfirmar(false)} className={bt}>CANCELAR</button></div>
+            O link atual para de funcionar para todos, e o novo mostra a sua tela como está agora. Gerar?
+            <div className="flex gap-1.5 mt-1.5"><button onClick={() => chamar("novo")} className={bt}>SIM, GERAR</button><button onClick={() => setConfirmar(false)} className={bt}>CANCELAR</button></div>
           </div>}
         </div>
       )}
@@ -663,6 +665,7 @@ function JarvisTela({ pis, etapasBrutas, usuario, onFechar, publico = null, desa
   const verValores = !publico && (pode(usuario, "dashboard.valores") || pode(usuario, "relatorio.ver"));
   const verHoras = !publico && (verValores || pode(usuario, "financeiro.horas"));
   const LISTA_IND = publico ? INDICADORES_PUBLICOS : INDICADORES_JV, TODOS_IND = LISTA_IND.map(([k]) => k);
+  const vista = publico?.vista; // público: configuração gravada no link; o visitante não altera
   const [detalheId, setDetalheId] = useState(null); // público: PI aberto (Gantt + atrasos)
 
   // ---- seleção de PIs (guardada por usuário neste navegador) ----
@@ -674,29 +677,30 @@ function JarvisTela({ pis, etapasBrutas, usuario, onFechar, publico = null, desa
   const [buscaF, setBuscaF] = useState("");
   const [pagina, setPagina] = useState(0);
   // quantos PIs por tela e tema (claro/escuro), guardados por usuário neste navegador
-  const [porTela, setPorTela] = useState(40);
+  const [porTela, setPorTela] = useState(vista?.porTela || 40);
   // inicialização (não mostra de novo no mesmo dia se o usuário pediu), filtros rápidos, ordem manual (arrastar) e gráficos
   const [boot, setBoot] = useState(() => { try { return localStorage.getItem(`contric:jarvis:${usuario?.id}:bootDia`) !== new Date().toLocaleDateString("sv-SE"); } catch { return true; } });
   const fimBoot = (naoHoje) => { if (naoHoje) { try { localStorage.setItem(`${chave}:bootDia`, new Date().toLocaleDateString("sv-SE")); } catch { /* ignora */ } } setBoot(false); };
   const [rapidos, setRapidos] = useState([]); // noRitmo | foraRitmo | atrasadas | ocNaoLidas
   const alternarRapido = (k) => { setRapidos((r) => (r.includes(k) ? r.filter((x) => x !== k) : [...r.filter((x) => !(k === "noRitmo" && x === "foraRitmo") && !(k === "foraRitmo" && x === "noRitmo")), k])); setPagina(0); };
-  const [ordem, setOrdem] = useState([]);
+  const [ordem, setOrdem] = useState(vista?.ordem || []);
   const [arrastando, setArrastando] = useState(null);
   // tamanho dos quadros ajustado à mão: { [id do PI]: { w: colunas de 12, h: altura mínima em px } }
-  const [tamanhos, setTamanhos] = useState({});
+  const [tamanhos, setTamanhos] = useState(vista?.tamanhos || {});
   const tamanhosRef = useRef(tamanhos); tamanhosRef.current = tamanhos;
   const gradeRef = useRef(null);
   const redimRef = useRef({ ativo: false, fim: 0 }); // evita arrastar/abrir o PI ao soltar a borda
   // indicadores mostrados nos quadros (valem para todos os PIs)
-  const [indicadores, setIndicadores] = useState(TODOS_IND);
+  const [indicadores, setIndicadores] = useState(vista?.indicadores || TODOS_IND);
   const [indAberto, setIndAberto] = useState(false);
   const salvarInd = (l) => { setIndicadores(l); try { localStorage.setItem(`${chave}:indicadores`, JSON.stringify(l)); } catch { /* ignora */ } };
   const mostra = (k) => indicadores.includes(k);
   const larguraMed = LARGURA_MEDIDOR[indicadores.length] || 16;
   const [foco, setFoco] = useState(null);
-  const [verGraficos, setVerGraficos] = useState(false); // padrão: sem gráficos e visual claro (cada um pode mudar)
-  const [tema, setTema] = useState("claro");
+  const [verGraficos, setVerGraficos] = useState(vista?.graficos || false); // padrão: sem gráficos e visual claro (cada um pode mudar)
+  const [tema, setTema] = useState(vista?.tema || "claro");
   useEffect(() => {
+    if (publico) return;
     try {
       const n = Number(localStorage.getItem(`${chave}:porTela`)); if (OPCOES_POR_TELA.includes(n)) setPorTela(n);
       const tm = localStorage.getItem(`${chave}:tema`); if (tm === "claro" || tm === "escuro") setTema(tm);
@@ -711,7 +715,7 @@ function JarvisTela({ pis, etapasBrutas, usuario, onFechar, publico = null, desa
   // contrato: só o PI Pai (consolidado das obras)
   const visiveis = new Set(pis.map((p) => p.id));
   const principais = pis.filter((p) => !(p.pi_pai_id && visiveis.has(p.pi_pai_id))).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), "pt-BR", { numeric: true }));
-  const candidatos = sel === null ? principais.filter(ehAbertoPi) : principais.filter((p) => sel.includes(p.id));
+  const candidatos = publico ? principais : sel === null ? principais.filter(ehAbertoPi) : principais.filter((p) => sel.includes(p.id));
 
   // ---- indicadores de cada PI ----
   const etapas = useMemo(() => consolidarMacros(etapasBrutas), [etapasBrutas]);
@@ -877,21 +881,21 @@ function JarvisTela({ pis, etapasBrutas, usuario, onFechar, publico = null, desa
             <div className="jv-k border border-[color:var(--jv-bd)] px-3 py-1 text-[10px] tracking-wider text-[color:var(--jv-t2)]">PIs <b className="text-[13px] text-[color:var(--jv-t0)] font-semibold">{Math.round(filtrados.length * Math.min(1, t * 1.5))}</b></div>
             <div className={`jv-k border border-[color:var(--jv-bd)] px-3 py-1 text-[10px] tracking-wider text-[color:var(--jv-t2)] ${totalAlertas ? "jv-pisca" : ""}`}>EM ALERTA <b className="text-[13px] font-semibold" style={{ color: totalAlertas ? JV.ru : JV.bom }}>{totalAlertas}</b></div>
             <div className="jv-k border border-[color:var(--jv-bd)] px-3 py-1 text-[10px] tracking-wider text-[color:var(--jv-t2)]">RITMO MÉDIO <b className="text-[13px] text-[color:var(--jv-t0)] font-semibold">{ritmoMedio === null ? "—" : `${ritmoMedio}%`}</b></div>
-            <button onClick={() => { const n = tema === "escuro" ? "claro" : "escuro"; setTema(n); try { localStorage.setItem(`${chave}:tema`, n); } catch { /* ignora */ } }}
+            {!publico && <button onClick={() => { const n = tema === "escuro" ? "claro" : "escuro"; setTema(n); try { localStorage.setItem(`${chave}:tema`, n); } catch { /* ignora */ } }}
               className="jv-k border border-[color:var(--jv-bd)] px-3 py-1 text-[10px] tracking-wider text-[color:var(--jv-t2)] hover:bg-[color:var(--jv-hv)]" title="Alternar visual claro / escuro">
               {tema === "escuro" ? "☀ VISUAL CLARO" : "☾ VISUAL ESCURO"}
-            </button>
+            </button>}
             {publico
               ? <div className="jv-k border border-[color:var(--jv-bd)] px-3 py-1 text-[10px] tracking-wider" style={{ color: desatualizado ? "#ffb547" : "var(--jv-t2)" }}>{desatualizado ? "SEM CONEXÃO · DADOS DE" : "ATUALIZADO"} {new Date(publico.atualizado).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</div>
               : <>
-                {usuario?.perfil === "master" && <BotaoLinkPublico />}
+                {usuario?.perfil === "master" && <BotaoLinkPublico montarVista={() => ({ pis: filtrados.map((c) => c.p.id), ordem, tamanhos, indicadores, porTela, tema, graficos: verGraficos })} />}
                 <button onClick={onFechar} className="jv-k border border-[color:var(--jv-ac)] px-3 py-1 text-[10px] tracking-wider text-[color:var(--jv-t0)] hover:bg-[color:var(--jv-hv)]">DESATIVAR ✕</button>
               </>}
           </div>
         </div>
         {/* filtro + paginação */}
         <div className="flex flex-wrap items-center gap-2 mb-3 text-[10px] tracking-wider text-[color:var(--jv-t4)]">
-          <div className="relative">
+          {!publico && <><div className="relative">
             <button onClick={() => { setFiltroAberto((v) => !v); setIndAberto(false); }} className="border border-[color:var(--jv-bd)] px-2.5 py-1 hover:border-[color:var(--jv-ac)] text-[color:var(--jv-t2)]">
               FILTRO: {sel === null ? `ABERTOS (${cartoes.length})` : `${cartoes.length} PI(s) SELECIONADO(S)`} ▾
             </button>
@@ -934,15 +938,15 @@ function JarvisTela({ pis, etapasBrutas, usuario, onFechar, publico = null, desa
                 </div>
               </div>
             )}
-          </div>
+          </div></>}
           {FILTROS_RAPIDOS.map(([k, l, fn]) => (
             <button key={k} onClick={() => alternarRapido(k)} aria-pressed={rapidos.includes(k)}
               className={`border px-2 py-1 ${rapidos.includes(k) ? "border-[color:var(--jv-ac)] bg-[color:var(--jv-hv)] text-[color:var(--jv-t0)]" : "border-[color:var(--jv-bd)] text-[color:var(--jv-t2)] hover:border-[color:var(--jv-ac)]"}`}>
               {l} ({ordenados.filter(fn).length})
             </button>
           ))}
-          <button onClick={restaurarLayout} className="border border-[color:var(--jv-bd)] px-2 py-1 hover:border-[color:var(--jv-ac)]" title="Voltar ao padrão: 4 PIs por linha, tamanho igual e ordem automática (alertas primeiro)">↺ RESTAURAR LAYOUT</button>
-          <button onClick={() => { const v = !verGraficos; setVerGraficos(v); try { localStorage.setItem(`${chave}:graficos`, v ? "1" : "0"); } catch { /* ignora */ } }} className="border border-[color:var(--jv-bd)] px-2 py-1 hover:border-[color:var(--jv-ac)]">{verGraficos ? "▴ OCULTAR GRÁFICOS" : "▾ GRÁFICOS"}</button>
+          {!publico && <><button onClick={restaurarLayout} className="border border-[color:var(--jv-bd)] px-2 py-1 hover:border-[color:var(--jv-ac)]" title="Voltar ao padrão: 4 PIs por linha, tamanho igual e ordem automática (alertas primeiro)">↺ RESTAURAR LAYOUT</button>
+          <button onClick={() => { const v = !verGraficos; setVerGraficos(v); try { localStorage.setItem(`${chave}:graficos`, v ? "1" : "0"); } catch { /* ignora */ } }} className="border border-[color:var(--jv-bd)] px-2 py-1 hover:border-[color:var(--jv-ac)]">{verGraficos ? "▴ OCULTAR GRÁFICOS" : "▾ GRÁFICOS"}</button></>}
           <span className="hidden 2xl:inline"><span style={{color:"#ff4d5e"}}>●</span> EM ALERTA</span><span className="hidden 2xl:inline text-[#ffb547]">▲ NÃO LIDO / EM APROVAÇÃO</span>
           <div className="flex items-center gap-1 ml-auto">
             <span>PÁG</span>
@@ -951,12 +955,12 @@ function JarvisTela({ pis, etapasBrutas, usuario, onFechar, publico = null, desa
               <button key={i} onClick={() => setPagina(i)} className={`border px-2 py-0.5 ${i === pag ? "border-[color:var(--jv-ac)] bg-[color:var(--jv-hv)] text-[color:var(--jv-t0)]" : "border-[color:var(--jv-bd)]"}`}>{i + 1}</button>
             ))}
             <button onClick={() => setPagina(Math.min(paginas - 1, pag + 1))} disabled={pag >= paginas - 1} className="border border-[color:var(--jv-bd)] px-2 py-0.5 disabled:opacity-30">›</button>
-            <label className="ml-2 flex items-center gap-1">POR TELA
+            {!publico && <label className="ml-2 flex items-center gap-1">POR TELA
               <select value={porTela} onChange={(e) => { const n = Number(e.target.value); setPorTela(n); setPagina(0); try { localStorage.setItem(`${chave}:porTela`, String(n)); } catch { /* ignora */ } }}
                 className="bg-[color:var(--jv-pop)] border border-[color:var(--jv-bd)] px-1 py-0.5 text-[color:var(--jv-t0)] outline-none focus:border-[color:var(--jv-ac)]" aria-label="PIs por tela">
                 {OPCOES_POR_TELA.map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
-            </label>
+            </label>}
           </div>
         </div>
 
@@ -967,7 +971,7 @@ function JarvisTela({ pis, etapasBrutas, usuario, onFechar, publico = null, desa
           </div>
         )}
         {cartoes.length > 0 && filtrados.length === 0 && <div className="jv-c p-6 text-center text-[11px] tracking-widest text-[color:var(--jv-t4)]">NENHUM PI NOS FILTROS SELECIONADOS</div>}
-        {cartoes.length === 0 && <div className="jv-c p-8 text-center text-[12px] tracking-widest text-[color:var(--jv-t4)]">NENHUM PI NO FILTRO · ABRA O FILTRO E SELECIONE AS OBRAS</div>}
+        {cartoes.length === 0 && <div className="jv-c p-8 text-center text-[12px] tracking-widest text-[color:var(--jv-t4)]">{publico ? "NENHUM PI PARA MOSTRAR" : "NENHUM PI NO FILTRO · ABRA O FILTRO E SELECIONE AS OBRAS"}</div>}
         <div ref={gradeRef} className="jv-grade">
           {daPagina.map((c) => {
             const Quadro = publico ? "div" : Link;
@@ -977,12 +981,12 @@ function JarvisTela({ pis, etapasBrutas, usuario, onFechar, publico = null, desa
             const concluido = c.avanco >= 100 || statusDoPi(c.p) === "concluido";
             const tam = tamanhos[c.p.id] || {};
             return (
-              <Quadro key={c.p.id} {...(publico ? { role: "button", tabIndex: 0, onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrir(); } } } : { href: `/pi?id=${c.p.id}` })} draggable style={{ "--w": tam.w || 3, "--h": tam.h ? `${tam.h}px` : "0px" }}
+              <Quadro key={c.p.id} {...(publico ? { role: "button", tabIndex: 0, onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrir(); } } } : { href: `/pi?id=${c.p.id}` })} draggable={!publico} style={{ "--w": tam.w || 3, "--h": tam.h ? `${tam.h}px` : "0px" }}
                 onClick={(e) => { if (redimRef.current.ativo || Date.now() - redimRef.current.fim < 300) { e.preventDefault(); return; } if (publico) abrir(); else onFechar(); }}
                 onDragStart={(e) => { if (redimRef.current.ativo) { e.preventDefault(); return; } setArrastando(c.p.id); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", c.p.id); } catch { /* ignora */ } }}
                 onDragEnd={() => setArrastando(null)} onDragOver={(e) => { if (arrastando) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); soltar(c.p.id); }}
-                onMouseEnter={() => setFoco(c)} onMouseLeave={() => setFoco(null)} title="Arraste para reorganizar · puxe as bordas para redimensionar · clique para abrir"
-                className={`jv-c jv-q ${concluido ? "jv-ok" : ""} hover:bg-[color:var(--jv-cardh)] transition-colors cursor-grab active:cursor-grabbing ${arrastando === c.p.id ? "jv-arr" : ""} ${arrastando && arrastando !== c.p.id ? "jv-alvo" : ""}`}>
+                onMouseEnter={() => setFoco(c)} onMouseLeave={() => setFoco(null)} title={publico ? "Clique para abrir o cronograma" : "Arraste para reorganizar · puxe as bordas para redimensionar · clique para abrir"}
+                className={`jv-c jv-q ${concluido ? "jv-ok" : ""} hover:bg-[color:var(--jv-cardh)] transition-colors ${publico ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"} ${arrastando === c.p.id ? "jv-arr" : ""} ${arrastando && arrastando !== c.p.id ? "jv-alvo" : ""}`}>
                 {concluido && <span className="jv-aro" role="img" aria-label="PI concluído ou com avanço de 100%" />}
                 <div className="flex-1 min-w-0 flex flex-col justify-between gap-1" style={{ padding: concluido ? "calc(clamp(4px, 1.4cqw, 9px) + 5px)" : "6px 8px" }}>
                 <div className="font-bold leading-tight">
@@ -1017,7 +1021,7 @@ function JarvisTela({ pis, etapasBrutas, usuario, onFechar, publico = null, desa
                   <div className={`px-0.5 ${c.perigo.pend ? "jv-pisca" : ""}`}>PEND<span className="block jv-f4" style={{ color: c.pend ? "#ff6b78" : "var(--jv-t0)" }}>{c.pend}</span></div>
                 </div>
                 </div>
-                {ALCAS_JV.map(([dx, dy, estilo]) => (
+                {!publico && ALCAS_JV.map(([dx, dy, estilo]) => (
                   <span key={`${dx}${dy}`} aria-hidden="true" className="jv-h" style={estilo} onPointerDown={(e) => iniciarRedim(e, c.p.id, dx, dy)}>
                     {dx === 1 && dy === 1 && <span className="jv-canto absolute right-[3px] bottom-[3px] w-2 h-2 border-r-2 border-b-2 border-[color:var(--jv-bd)]" />}
                   </span>
@@ -1026,7 +1030,7 @@ function JarvisTela({ pis, etapasBrutas, usuario, onFechar, publico = null, desa
             );
           })}
         </div>
-        <div className="mt-3 text-[9px] tracking-wider text-[color:var(--jv-t6)] mb-8">CLIQUE NUM PI PARA ABRIR{publico ? " O CRONOGRAMA E OS ATRASOS" : ""} · ARRASTE PARA REORGANIZAR · PUXE AS BORDAS PARA REDIMENSIONAR · CONTORNO VERDE = CONCLUÍDO{publico ? "" : " · ESC PARA SAIR"} · PISCANDO = FORA DO NORMAL (RITMO &lt; 80%, {publico ? "" : "CONSUMO ACIMA DO AVANÇO, "}ETAPA ATRASADA, FIM APÓS O PRAZO, MEDIÇÃO VENCIDA, PENDÊNCIA)</div>
+        <div className="mt-3 text-[9px] tracking-wider text-[color:var(--jv-t6)] mb-8">CLIQUE NUM PI PARA ABRIR{publico ? " O CRONOGRAMA E OS ATRASOS" : " · ARRASTE PARA REORGANIZAR · PUXE AS BORDAS PARA REDIMENSIONAR"} · CONTORNO VERDE = CONCLUÍDO{publico ? "" : " · ESC PARA SAIR"} · PISCANDO = FORA DO NORMAL (RITMO &lt; 80%, {publico ? "" : "CONSUMO ACIMA DO AVANÇO, "}ETAPA ATRASADA, FIM APÓS O PRAZO, MEDIÇÃO VENCIDA, PENDÊNCIA)</div>
       </div>
       {publico && detalhe && <DetalhePublico key={detalheId} cartao={detalhe} pis={pis} etapas={etapas} deps={publico.deps} tema={tema} onFechar={() => setDetalheId(null)} />}
       {ticker.length > 0 && !detalhe && (
