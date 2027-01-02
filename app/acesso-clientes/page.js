@@ -52,7 +52,7 @@ export default function AcessoClientesLogin() {
             <p className="text-sm text-zinc-400 mb-6">Acompanhe as informações das suas obras.</p>
             {logadoComoEquipe ? (
               <div className="flex flex-col gap-3">
-                <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-sm px-3.5 py-3">
+                <div className="rounded-xl bg-amber/10 border border-amber/30 text-[#fde68a] text-sm px-3.5 py-3">
                   Este navegador está conectado como <strong>{usuario.nome}</strong> (equipe Contric). Para entrar como cliente, saia primeiro — ou use uma janela anônima.
                 </div>
                 <button onClick={() => sair("/acesso-clientes")} className="w-full py-3 rounded-xl bg-zinc-100 text-zinc-900 font-semibold">Sair e entrar como cliente</button>
@@ -60,7 +60,7 @@ export default function AcessoClientesLogin() {
               </div>
             ) : !carregandoAuth && sessao && !usuario && erroCadastro ? (
               <div className="flex flex-col gap-3">
-                <div className="rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-sm px-3.5 py-3">{erroCadastro}</div>
+                <div className="rounded-xl bg-red/10 border border-red/30 text-[#fca5a5] text-sm px-3.5 py-3">{erroCadastro}</div>
                 <button onClick={sair} className="w-full py-3 rounded-xl bg-zinc-100 text-zinc-900 font-semibold">Sair</button>
               </div>
             ) : (
@@ -80,7 +80,7 @@ export default function AcessoClientesLogin() {
                     </button>
                   </div>
                 </label>
-                {erro && <div className="rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-sm px-3.5 py-3">{erro}</div>}
+                {erro && <div className="rounded-xl bg-red/10 border border-red/30 text-[#fca5a5] text-sm px-3.5 py-3">{erro}</div>}
                 <button type="submit" disabled={carregando || !email || !senha}
                   className="w-full py-3.5 rounded-xl bg-zinc-100 text-zinc-900 font-semibold flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.99] transition">
                   {carregando ? <><Spinner /> Entrando...</> : "Entrar"}

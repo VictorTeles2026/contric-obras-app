@@ -106,7 +106,7 @@ export default function FormHoras({ usuario, pis, onEnviado, compacto = false, l
                 <div className="font-semibold text-sm pr-4">{p.codigo}</div>
                 <div className={`text-xs font-medium truncate ${sel ? "text-white/90" : "text-muted"}`}>{p.cliente || "—"}</div>
                 {p.projeto && <div className={`text-xs truncate ${sel ? "text-white/75" : "text-muteddim"}`}>{p.projeto}</div>}
-                <span className={`absolute top-2.5 right-2.5 w-4 h-4 rounded-full border flex items-center justify-center text-[10px] ${sel ? "bg-white text-cyan border-white" : "border-line"}`}>{sel ? "✓" : ""}</span>
+                <span className={`absolute top-2.5 right-2.5 w-4 h-4 rounded-full border flex items-center justify-center text-xs ${sel ? "bg-white text-cyan border-white" : "border-line"}`}>{sel ? "✓" : ""}</span>
               </button>
             );
           })}
@@ -289,7 +289,7 @@ export function FormHorasRecursos({ usuario, meusPis, todosPis, onEnviado, largo
     <label key={r.id} className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm cursor-pointer border ${marcados.includes(r.id) ? "border-cyan/40 bg-cyan/5" : "border-transparent bg-panel"}`}>
       <input type="checkbox" className="accent-cyan w-4 h-4" checked={marcados.includes(r.id)} onChange={() => marcar(r.id)} />
       <span className="flex-1 min-w-0 truncate">{r.nome}</span>
-      {!r.usuario_id && (r.tipo === "mao_obra_propria" || r.tipo === "mao_obra_terceira") && <span className="text-[10px] text-muteddim">sem usuário</span>}
+      {!r.usuario_id && (r.tipo === "mao_obra_propria" || r.tipo === "mao_obra_terceira") && <span className="text-xs text-muteddim">sem usuário</span>}
     </label>
   );
   return (
@@ -312,9 +312,9 @@ export function FormHorasRecursos({ usuario, meusPis, todosPis, onEnviado, largo
           </div>
           <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar recurso..." className="input !py-1.5 mb-2" aria-label="Buscar recurso" />
           <div className={`flex flex-col gap-1 overflow-y-auto rolagem-fina ${largo ? "max-h-[440px]" : "max-h-72"}`}>
-            {maoDeObra.length > 0 && <div className="text-[11px] font-semibold text-muted uppercase tracking-wide mt-1">Mão de obra</div>}
+            {maoDeObra.length > 0 && <div className="text-xs font-semibold text-muted uppercase tracking-wide mt-1">Mão de obra</div>}
             {maoDeObra.map(item)}
-            {outros.length > 0 && <div className="text-[11px] font-semibold text-muted uppercase tracking-wide mt-2">Equipamentos, veículos e outros</div>}
+            {outros.length > 0 && <div className="text-xs font-semibold text-muted uppercase tracking-wide mt-2">Equipamentos, veículos e outros</div>}
             {outros.map(item)}
             {!lista.length && <div className="text-sm text-muteddim py-2">Nenhum recurso {soAlocados || !escopoTotal ? "alocado neste PI" : "encontrado"}.</div>}
           </div>

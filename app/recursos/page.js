@@ -320,7 +320,7 @@ export default function RecursosPage({ searchParams }) {
   return (
     <PainelShell>
     <div className="flex flex-col md:h-[100dvh]">
-      <div className="bg-white border-b border-line px-4 md:px-6 pt-4 shrink-0">
+      <div className="vidro-2 border-b px-4 md:px-6 pt-4 shrink-0">
         <div className="flex items-center justify-between gap-3 mb-3">
           <h1 className="titulo-pagina">Recursos</h1>
           <span className="text-xs text-muted">{recursos.length} cadastrados · {alocacoes.length} alocações</span>
@@ -358,7 +358,7 @@ export default function RecursosPage({ searchParams }) {
         </div>
       ) : (
     <div className="flex flex-col md:flex-row flex-1 min-h-0">
-      <aside className="w-full md:w-96 shrink-0 bg-white border-b md:border-b-0 md:border-r border-line p-4 md:p-5 md:overflow-y-auto rolagem-fina">
+      <aside className="w-full md:w-96 shrink-0 vidro-2 border-b md:border-b-0 md:border-r p-4 md:p-5 md:overflow-y-auto rolagem-fina">
 
         {(editavel || podeAlocar) && (
           <div className="flex flex-col gap-2 mb-4">
@@ -878,12 +878,12 @@ function EtapasParaAlocar({ etapas, selecao, setSelecao, existentes, usoNoPeriod
                         <div className="relative">
                           <input type="number" min="1" max="100" value={p.perc} onChange={(ev) => alterar(e.id, i, { perc: ev.target.value })}
                             className={`input !w-[6.5rem] !py-1 !pl-2 !pr-12 !text-xs text-right tabular-nums ${!(Number(p.perc) > 0) || Number(p.perc) > 100 ? "!border-red" : ""}`} aria-label="Percentual do dia" />
-                          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-muted">% dia</span>
+                          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted">% dia</span>
                         </div>
                         {ps.length > 1 && <button type="button" onClick={() => remover(e.id, i)} className="p-1 rounded text-muteddim hover:text-red" aria-label="Remover período"><Icone nome="lixo" className="w-3.5 h-3.5" /></button>}
                         {i === ps.length - 1 && <button type="button" onClick={() => adicionar(e)} className="text-xs text-cyan font-semibold hover:underline">+ período</button>}
-                        {fora && !ruim && <span className="text-[11px] text-amber">fora das datas da etapa</span>}
-                        {uso > 100 && <span className="text-[11px] text-red font-semibold">uso chega a {uso}% no período</span>}
+                        {fora && !ruim && <span className="text-xs text-amber">fora das datas da etapa</span>}
+                        {uso > 100 && <span className="text-xs text-red font-semibold">uso chega a {uso}% no período</span>}
                       </div>
                     );
                   })}
@@ -983,7 +983,7 @@ function PrevisaoHoras({ recursos, empresas, pis, usuarios, usuario, podeEditar,
                           <div className="texto-apoio">{[l.funcao || dadosDoRecurso(l.r, usuarios).funcao, pi && pi.codigo].filter(Boolean).join(" · ")}</div></td>
                         <td className="px-3 py-2">{l.tipo === "terceira" ? nomeEmp(l.empresa_terceira_id) : "Contric (própria)"}</td>
                         <td className="px-3 py-2 whitespace-nowrap tabular-nums">{fmtDia(l.inicio)} – {fmtDia(l.fim)}<div className="texto-apoio">{JORNADAS_PREVISAO[l.jornada] || l.jornada}</div></td>
-                        <td className="px-3 py-2"><div className="flex gap-0.5">{[1, 2, 3, 4, 5, 6, 0].map((d) => <span key={d} className={`w-6 text-center text-[10px] rounded ${(l.dias_semana || []).includes(d) ? (d === 0 || d === 6 ? "bg-amber/15 text-amber font-bold" : "bg-cyan/10 text-cyan font-bold") : "text-muteddim"}`}>{DIAS_SEMANA_CURTO[d].slice(0, 3)}</span>)}</div>
+                        <td className="px-3 py-2"><div className="flex gap-0.5">{[1, 2, 3, 4, 5, 6, 0].map((d) => <span key={d} className={`w-6 text-center text-xs rounded ${(l.dias_semana || []).includes(d) ? (d === 0 || d === 6 ? "bg-amber/15 text-amber font-bold" : "bg-cyan/10 text-cyan font-bold") : "text-muteddim"}`}>{DIAS_SEMANA_CURTO[d].slice(0, 3)}</span>)}</div>
                           {l.trabalha_feriado && <div className="texto-apoio text-amber">+ feriados</div>}</td>
                         <td className="px-3 py-2 tabular-nums whitespace-nowrap">{fmtH(l.h.normais, 1)}<div className="texto-apoio">{l.h.diasUteis} dia(s) útil(eis)</div></td>
                         <td className="px-3 py-2 tabular-nums whitespace-nowrap">{fmtH(l.h.extrasUtil + l.h.extrasSab + l.h.extrasDom, 1)}

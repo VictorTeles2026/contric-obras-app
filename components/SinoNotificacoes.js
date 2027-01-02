@@ -74,7 +74,7 @@ export default function SinoNotificacoes({ usuario, escuro = true }) {
           <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Z" /><path d="M10 20a2 2 0 0 0 4 0" />
         </svg>
         {naoLidas.length > 0 && (
-          <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red text-white text-[10px] font-bold flex items-center justify-center">
+          <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red text-white text-xs font-bold flex items-center justify-center">
             {naoLidas.length > 9 ? "9+" : naoLidas.length}
           </span>
         )}
@@ -93,7 +93,7 @@ export default function SinoNotificacoes({ usuario, escuro = true }) {
                       {!n.lida && <span className="w-2 h-2 rounded-full bg-cyan shrink-0" />}
                       {n.titulo}
                     </div>
-                    <span className="text-[11px] text-muteddim shrink-0">{formatarDataHora(n.created_at)}</span>
+                    <span className="text-xs text-muteddim shrink-0">{formatarDataHora(n.created_at)}</span>
                   </div>
                   {n.mensagem && <div className="text-sm text-muted mt-1 whitespace-pre-line">{n.mensagem}</div>}
                 </>

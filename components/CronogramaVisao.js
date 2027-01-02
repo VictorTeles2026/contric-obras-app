@@ -101,7 +101,7 @@ function ModalAtualizarAvanco({ pi, etapas, todas, porOrdem, onFechar, onSalvo }
             return (
               <div key={e.id} className={`p-3 flex flex-col sm:flex-row sm:items-center gap-2.5 ${mudou ? "bg-cyan/5" : ""}`}>
                 <div className="flex-1 min-w-0">
-                  {macro && <div className="text-[11px] text-muteddim">{macro} ›</div>}
+                  {macro && <div className="text-xs text-muteddim">{macro} ›</div>}
                   <div className="text-sm font-semibold leading-snug">{e.nome}</div>
                   <div className="text-xs text-muted">{formatarDataIso(e.data_prevista_inicio)} → {formatarDataIso(e.data_prevista_fim)}</div>
                 </div>
@@ -605,7 +605,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
               {alternativas.length > 0
                 ? <span className="text-sm font-bold text-[#E8590C]">⚠ ROTA ALTERNATIVA em {alternativas.map((p) => p.codigo).join(", ")} — não é a que está valendo</span>
                 : <span className="text-xs text-green font-semibold">✓ Mostrando a rota que está valendo</span>}
-              <span className="text-[11px] text-muted w-full">Também dá para trocar a rota de cada PI nos botões do cabeçalho dele. Se a rota escolhida não existir num PI, ele continua na que está valendo.</span>
+              <span className="text-xs text-muted w-full">Também dá para trocar a rota de cada PI nos botões do cabeçalho dele. Se a rota escolhida não existir num PI, ele continua na que está valendo.</span>
             </div>
           );
         })()}
@@ -657,7 +657,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                 </div>
                 <div className="relative h-7" style={{ width: largura }}>
                   {marcas.map((t) => (
-                    <div key={t} className="absolute top-0 h-full text-[11px] font-mono text-muteddim border-l border-line pl-1 pt-1.5" style={{ left: ((t - escala.min) / span) * largura }}>
+                    <div key={t} className="absolute top-0 h-full text-xs font-mono text-muteddim border-l border-line pl-1 pt-1.5" style={{ left: ((t - escala.min) / span) * largura }}>
                       {formatarData(t)}
                     </div>
                   ))}
@@ -718,7 +718,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                             const vale = rotaValendo(pi.id) === r.id, vendo = rotaVista(pi.id) === r.id;
                             return (
                               <button key={r.id || "base"} onClick={() => setRotaVisao((p) => ({ ...p, [pi.id]: r.id }))} title={vale ? "Rota que está valendo" : `Ver a opção ${r.nome} (não está valendo)`}
-                                className={`text-[11px] rounded-full px-2 py-0.5 border whitespace-nowrap ${vendo ? (vale ? "bg-green text-white border-green" : "bg-[#E8590C] text-white border-[#E8590C]") : vale ? "border-green text-green bg-white" : "border-[#E8590C]/50 text-[#E8590C] bg-white hover:bg-[#E8590C]/10"}`}>
+                                className={`text-xs rounded-full px-2 py-0.5 border whitespace-nowrap ${vendo ? (vale ? "bg-green text-white border-green" : "bg-[#E8590C] text-white border-[#E8590C]") : vale ? "border-green text-green bg-white" : "border-[#E8590C]/50 text-[#E8590C] bg-white hover:bg-[#E8590C]/10"}`}>
                                 {vale ? "✓ " : ""}{r.nome}
                               </button>
                             );
@@ -805,10 +805,10 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                                 <span key={r.id} className="w-5 h-5 -ml-1 first:ml-0 rounded-full bg-navy text-white text-[9px] font-semibold flex items-center justify-center ring-2 ring-white">{iniciais(r.nome)}</span>
                               ))}
                               {pessoas.length > 2 && <span className="text-[10px] text-muted ml-0.5">+{pessoas.length - 2}</span>}
-                              {pessoas.length === 0 && <span className="text-[11px] text-muteddim">—</span>}
+                              {pessoas.length === 0 && <span className="text-xs text-muteddim">—</span>}
                             </span>}
                             <span className={`text-right font-mono text-xs tabular-nums ${vencido ? "text-red font-semibold" : ""}`}>{pct}%</span>
-                            {!compacto && <span className="font-mono text-[11px] text-muted tabular-nums whitespace-nowrap">{ddmm(e.data_prevista_inicio)}–{ddmm(e.data_prevista_fim)}</span>}
+                            {!compacto && <span className="font-mono text-xs text-muted tabular-nums whitespace-nowrap">{ddmm(e.data_prevista_inicio)}–{ddmm(e.data_prevista_fim)}</span>}
                           </div>
                           <div className="relative" style={{ width: largura, minHeight: altura }}>
                             {faixas(e.pi_id)}
@@ -829,7 +829,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                             )}
                             {/* situação depois da barra */}
                             {(vencido || e.status === "em_andamento") && (
-                              <span className={`absolute whitespace-nowrap text-[11px] font-mono ${vencido ? "text-red font-semibold" : "text-muted"}`}
+                              <span className={`absolute whitespace-nowrap text-xs font-mono ${vencido ? "text-red font-semibold" : "text-muted"}`}
                                 style={{ left: left + width + 6, top: topoBarra + alturaBarra / 2 - 8 }}>
                                 {vencido ? `VENCIDO · ${pct}%` : `${pct}%`}
                               </span>
@@ -907,7 +907,7 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
                     )}
                     {nivel === "obras" && obras.map((o) => obrasAbertas[o.id] ? (
                       <div key={o.id} className="pl-0">
-                        <button onClick={() => alternarObra(o.id)} className="sticky left-0 z-10 text-[11px] text-cyan px-3 py-1 hover:underline">▴ recolher {o.codigo}</button>
+                        <button onClick={() => alternarObra(o.id)} className="sticky left-0 z-10 text-xs text-cyan px-3 py-1 hover:underline">▴ recolher {o.codigo}</button>
                         {renderPi(o, true)}
                       </div>
                     ) : (
@@ -950,15 +950,15 @@ export default function CronogramaVisao({ piFixo = null, pisFixos = null, acoes 
               {(ritmoTodas ? ritmo : ritmo.slice(0, 9)).map(({ e, tempo, feito, sit }) => (
                 <div key={e.id} className="flex flex-col gap-1 min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono text-[11px] font-semibold text-cyan shrink-0">{nomePi(e.pi_id)}</span>
+                    <span className="font-mono text-xs font-semibold text-cyan shrink-0">{nomePi(e.pi_id)}</span>
                     <span className="text-sm font-medium break-words leading-snug flex-1 min-w-0" title={e.nome}>{e.nome}</span>
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0" style={{ color: sit[1], background: sit[2] }}>{sit[0]}</span>
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full shrink-0" style={{ color: sit[1], background: sit[2] }}>{sit[0]}</span>
                   </div>
                   <div className="relative h-2.5 rounded-full bg-panel mt-1">
                     <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${feito}%`, background: sit[1] }} />
                     <div className="absolute -top-1 left-0 h-[3px] rounded-full bg-navy" style={{ width: `${tempo}%` }} />
                   </div>
-                  <div className="flex justify-between text-[11px] font-mono text-muted"><span>{feito}% concluído</span><span>{tempo}% do prazo · até {ddmm(e.data_prevista_fim)}</span></div>
+                  <div className="flex justify-between text-xs font-mono text-muted"><span>{feito}% concluído</span><span>{tempo}% do prazo · até {ddmm(e.data_prevista_fim)}</span></div>
                 </div>
               ))}
             </div>
@@ -1183,7 +1183,7 @@ export function GanttDesenho({ pis, todosPis, etapas, deps, rotaAlt = () => null
               {!compacto && <span>EDT</span>}<span>Etapa</span>{!compacto && <><span>Início</span><span>Término</span><span className="text-right">Dias</span></>}<span className="text-right">%</span>
             </div>
             <div className="relative" style={{ width: largura }}>
-              {meses.map((m, i) => <div key={i} className="absolute top-0 h-5 border-l border-line pl-1 text-[11px] font-semibold text-textmain whitespace-nowrap capitalize" style={{ left: m.x }}>{m.rot}</div>)}
+              {meses.map((m, i) => <div key={i} className="absolute top-0 h-5 border-l border-line pl-1 text-xs font-semibold text-textmain whitespace-nowrap capitalize" style={{ left: m.x }}>{m.rot}</div>)}
               {baixo.map((b, i) => <div key={i} className={`absolute top-5 h-5 border-l border-line/70 text-[10px] font-mono text-muteddim ${escalaG === "dia" ? "text-center" : "pl-0.5"} ${b.fds ? "bg-panel" : ""}`} style={{ left: b.x, width: escalaG === "dia" ? pxDia : undefined }}>{b.rot}{escalaG === "dia" && <span className="absolute inset-x-0 -bottom-0.5 flex justify-around text-[8px] text-muteddim/80"><span>6h</span><span>12h</span><span>18h</span></span>}</div>)}
             </div>
           </div>

@@ -192,7 +192,7 @@ export default function UsuariosPage() {
               </div>
               <div className="text-xs text-muted min-w-[160px] break-all">
                 {u.perfil === "terceiro" && u.tipo_terceiro === "avulso" ? (
-                  <>{u.empresa_terceira || "—"}<div className="text-[11px]">Avulso · PIN {u.pin}</div></>
+                  <>{u.empresa_terceira || "—"}<div className="text-xs">Avulso · PIN {u.pin}</div></>
                 ) : (
                   <>
                     <div title="Usuário de acesso"><Icone nome="chave" className="w-3 h-3 inline -mt-0.5 mr-1" /><span className="text-textmain font-medium">{loginDe(u) || "—"}</span></div>
@@ -670,10 +670,10 @@ function AbaAlertas({ usuarios, carregando, podeEditar, recarregar }) {
               {TIPOS_ALERTA.map(([k, rotulo, dica]) => (
                 <th key={k} className="px-3 py-2.5 titulo-secao text-center w-44" title={dica}>
                   <div>{rotulo}</div>
-                  <div className="font-normal normal-case text-muteddim text-[11px]">{ligados(k)} ligado(s)</div>
+                  <div className="font-normal normal-case text-muteddim text-xs">{ligados(k)} ligado(s)</div>
                   {podeEditar && <div className="flex justify-center gap-2 mt-1 font-normal normal-case">
-                    <button onClick={() => colunaToda(k, true)} className="text-cyan text-[11px] hover:underline">todos</button>
-                    <button onClick={() => colunaToda(k, false)} className="text-muted text-[11px] hover:underline">nenhum</button>
+                    <button onClick={() => colunaToda(k, true)} className="text-cyan text-xs hover:underline">todos</button>
+                    <button onClick={() => colunaToda(k, false)} className="text-muted text-xs hover:underline">nenhum</button>
                   </div>}
                 </th>
               ))}

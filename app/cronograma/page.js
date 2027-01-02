@@ -104,13 +104,13 @@ function calcularDiasEFeriados(dataInicioStr, dataFimStr) {
 // macro calculada: soma dos dias corridos e úteis das sub-etapas
 function SomaDiasSubs({ subs }) {
   const soma = subs.reduce((s, e) => { const i = calcularDiasEFeriados(e.data_prevista_inicio, e.data_prevista_fim); return i ? { total: s.total + i.totalDias, uteis: s.uteis + i.diasUteis } : s; }, { total: 0, uteis: 0 });
-  return <div className="text-[11px] text-muteddim font-mono whitespace-nowrap" title="Soma dos dias das sub-etapas">Σ {soma.total}d · {soma.uteis}d úteis</div>;
+  return <div className="text-xs text-muteddim font-mono whitespace-nowrap" title="Soma dos dias das sub-etapas">Σ {soma.total}d · {soma.uteis}d úteis</div>;
 }
 function ResumoDiasPeriodo({ dataInicio, dataFim }) {
   const info = calcularDiasEFeriados(dataInicio, dataFim);
   if (!info) return null;
   return (
-    <div className="text-[11px] text-muteddim font-mono whitespace-nowrap">
+    <div className="text-xs text-muteddim font-mono whitespace-nowrap">
       {info.totalDias}d · {info.diasUteis}d úteis
       {info.feriadosNac > 0 && <> · {info.feriadosNac} fer. nac.</>}
       {info.feriadosSp > 0 && <> · {info.feriadosSp} fer. SP</>}
@@ -219,7 +219,7 @@ function CalendarioPeriodo({ inicio, fim, doisMeses, onOk, onFechar }) {
     return (
       <div key={`${ano}-${m}`} className="flex-1 min-w-0">
         <div className="text-center text-sm font-semibold h-8 flex items-center justify-center">{MESES_CAL[m]} {ano}</div>
-        <div className="grid grid-cols-7 text-center text-[11px] text-muteddim mb-1">{["D", "S", "T", "Q", "Q", "S", "S"].map((l, i) => <span key={i}>{l}</span>)}</div>
+        <div className="grid grid-cols-7 text-center text-xs text-muteddim mb-1">{["D", "S", "T", "Q", "Q", "S", "S"].map((l, i) => <span key={i}>{l}</span>)}</div>
         <div className="grid grid-cols-7 gap-y-0.5">
           {Array.from({ length: base.getDay() }, (_, i) => <span key={`v${i}`} />)}
           {Array.from({ length: qtd }, (_, i) => {
@@ -249,15 +249,15 @@ function CalendarioPeriodo({ inicio, fim, doisMeses, onOk, onFechar }) {
           <label className="flex items-center gap-2 mt-1.5 text-sm">Quantidade de dias
             <input ref={qtdRef} type="text" inputMode="numeric" autoComplete="off" value={qtd} onChange={(e) => digitarQtd(e.target.value)} placeholder="Ex: 10"
               onKeyDown={(e) => { if (e.key === "Enter" && ate) { e.preventDefault(); onOk(ini, ate); } }} className="input !w-20 !py-1 !px-2 !text-sm text-right" />
-            <span className="text-[11px] text-muted">corridos, contando o início</span>
+            <span className="text-xs text-muted">corridos, contando o início</span>
           </label>
         )}
         <div className="grid grid-cols-4 gap-1.5 mt-1.5 text-center">
           {[["Dias", info?.totalDias], ["Dias úteis", info?.diasUteis], ["Dias de fim de semana", info?.fimDeSemana], ["Feriados", info?.feriados.length]].map(([l, v]) => (
-            <div key={l} className="rounded-lg bg-panel px-1 py-1"><div className="font-bold text-sm">{v ?? "—"}</div><div className="text-[10px] text-muted leading-tight">{l}</div></div>
+            <div key={l} className="rounded-lg bg-panel px-1 py-1"><div className="font-bold text-sm">{v ?? "—"}</div><div className="text-xs text-muted leading-tight">{l}</div></div>
           ))}
         </div>
-        {info?.feriados.length > 0 && <div className="text-[11px] text-muted mt-1.5 max-h-12 overflow-auto rolagem-fina">{info.feriados.map(([d, n, fds]) => `${dataBR(d).slice(0, 5)} ${n}${fds ? " (fim de semana)" : ""}`).join(" · ")}</div>}
+        {info?.feriados.length > 0 && <div className="text-xs text-muted mt-1.5 max-h-12 overflow-auto rolagem-fina">{info.feriados.map(([d, n, fds]) => `${dataBR(d).slice(0, 5)} ${n}${fds ? " (fim de semana)" : ""}`).join(" · ")}</div>}
         <div className="flex justify-end gap-2 mt-2">
           <button type="button" onClick={onFechar} className="btn btn-fantasma btn-sm">Cancelar</button>
           <button type="button" onClick={() => onOk(ini, ate)} disabled={!ini || !ate} className="btn btn-primario btn-sm">OK</button>
@@ -685,7 +685,7 @@ export default function CronogramaPage() {
   return (
     <PainelShell>
     <div className="flex flex-col h-full">
-      <div className="md:sticky md:top-0 z-20 bg-white/95 backdrop-blur border-b border-line px-4 md:px-6 py-3">
+      <div className="md:sticky md:top-0 z-20 vidro-2 vidro-flutua border-b px-4 md:px-6 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <SeletorPi pis={pis} value={piAtual?.id || ""} onChange={(v) => setPiSelecionadoId(v)} className="input !w-full sm:!w-auto sm:min-w-[280px] sm:max-w-md font-semibold" />
           {pode(usuario, "pi.criar") && (
@@ -831,7 +831,7 @@ export default function CronogramaPage() {
                 }} className="btn btn-fantasma btn-sm !py-1 !text-red">Excluir rota</button>
               </>}
               {temRotas && rotaNaoValendo && <span className="w-full text-sm font-bold text-white bg-[#E8590C] rounded-lg px-3 py-1.5">⚠ ROTA ALTERNATIVA — você está editando {nomeRota(rotaAtual?.id || null)}, que não é a rota que está valendo ({nomeRota(rotaValendoId)}).</span>}
-              {temRotas && <span className="w-full text-[11px] text-muted">{rotaNaoValendo
+              {temRotas && <span className="w-full text-xs text-muted">{rotaNaoValendo
                 ? `Opção que NÃO está valendo: aparece aqui e como alternativa nas telas de visualização, mas não entra no avanço, RDO, alertas, recursos nem no portal do cliente. Alocação e alertas ficam só na rota que vale (${nomeRota(rotaValendoId)}).`
                 : "Esta é a rota que está valendo para o resto do sistema."} Marque "Comum" nas etapas iguais entre as rotas para o status e o % andarem juntos.{rotaAtual?.descricao ? ` · ${rotaAtual.descricao}` : ""}</span>}
             </div>
@@ -971,7 +971,7 @@ export default function CronogramaPage() {
                           ))}
                           {editavel && (
                             <button onClick={() => addSubEtapa(sub.id)}
-                              className="self-start text-[11px] text-muteddim hover:text-cyan hover:border-cyan hover:bg-cyan/5 border border-dashed border-line rounded-full px-2.5 py-1 transition-colors">
+                              className="self-start text-xs text-muteddim hover:text-cyan hover:border-cyan hover:bg-cyan/5 border border-dashed border-line rounded-full px-2.5 py-1 transition-colors">
                               + detalhamento em “{sub.nome}”
                             </button>
                           )}
@@ -1125,11 +1125,11 @@ function PainelAlertasEtapa({ etapa, editavel, alocs, recursos, onSalvar }) {
             <div key={i} className="relative flex-1">
               <input type="number" min="0" max="365" value={d} disabled={!editavel} placeholder="—" aria-label={`Alerta ${i + 1}: dias antes`}
                 onChange={(e) => setDias((p) => p.map((x, k) => (k === i ? e.target.value : x)))} className="input !py-1.5 !pl-2 !pr-7 !text-xs text-right" />
-              <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-muted">dias</span>
+              <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted">dias</span>
             </div>
           ))}
         </div>
-        <div className="text-[11px] text-muteddim mt-1">0 = no próprio dia.</div>
+        <div className="text-xs text-muteddim mt-1">0 = no próprio dia.</div>
       </div>
       {previa.length > 0 && (
         <div className="rounded-lg bg-panel px-2.5 py-2 text-xs flex flex-col gap-0.5">
@@ -1220,7 +1220,7 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
         </div>
       )}
       {posDrop === "dentro" && (
-        <span className="absolute right-2 -top-2.5 z-10 text-[11px] font-semibold bg-cyan text-white rounded-full px-2 py-0.5 pointer-events-none">{nivel === 1 ? "virar detalhamento" : "virar sub-etapa"}</span>
+        <span className="absolute right-2 -top-2.5 z-10 text-xs font-semibold bg-cyan text-white rounded-full px-2 py-0.5 pointer-events-none">{nivel === 1 ? "virar detalhamento" : "virar sub-etapa"}</span>
       )}
       {editavel && (
         <div draggable onDragStart={(e) => { e.dataTransfer.setData("text/x-reorder-etapa", etapa.id); e.dataTransfer.effectAllowed = "move"; }}
@@ -1248,7 +1248,7 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
         <input value={nomeLocal} maxLength={LIMITE_NOME_ETAPA} disabled={!editavel} onChange={(e) => setNomeLocal(e.target.value.slice(0, LIMITE_NOME_ETAPA))} {...eventosNome} aria-label="Nome da etapa"
           title={nomeLocal} className={`input !py-1.5 w-full pr-12 font-head font-semibold disabled:!bg-transparent disabled:!border-transparent disabled:!text-textmain ${nivel === 2 ? "!font-normal !text-sm" : etapa.parent_etapa_id ? "!font-medium" : ""} ${String(nomeLocal).length > LIMITE_NOME_ETAPA ? "!border-amber" : ""}`} />
         {editavel && String(nomeLocal).length >= LIMITE_NOME_ETAPA - 15 && (
-          <span className={`absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono pointer-events-none ${String(nomeLocal).length >= LIMITE_NOME_ETAPA ? "text-amber font-bold" : "text-muteddim"}`}>
+          <span className={`absolute right-2 top-1/2 -translate-y-1/2 text-xs font-mono pointer-events-none ${String(nomeLocal).length >= LIMITE_NOME_ETAPA ? "text-amber font-bold" : "text-muteddim"}`}>
             {String(nomeLocal).length}/{LIMITE_NOME_ETAPA}
           </span>
         )}
@@ -1262,22 +1262,22 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
           onMudar={(p) => onChange(etapa.id, { ...("inicio" in p ? { data_prevista_inicio: p.inicio || null } : {}), ...("fim" in p ? { data_prevista_fim: p.fim || null } : {}) })} />
         {/* horário: direto na sub-etapa ou no detalhamento; com itens dentro, vem deles (só leitura) */}
         {calculada && (etapa.hora_inicio || etapa.hora_fim) && (
-          <div className="text-[11px] text-muted" title="Horário calculado pelos itens de dentro">{String(etapa.hora_inicio || "?").slice(0, 5)} às {String(etapa.hora_fim || "?").slice(0, 5)} · {nivel === 1 ? "pelos detalhamentos" : "pelas sub-etapas"}</div>
+          <div className="text-xs text-muted" title="Horário calculado pelos itens de dentro">{String(etapa.hora_inicio || "?").slice(0, 5)} às {String(etapa.hora_fim || "?").slice(0, 5)} · {nivel === 1 ? "pelos detalhamentos" : "pelas sub-etapas"}</div>
         )}
         {!calculada && (nivel >= 1 || etapa.hora_inicio || etapa.hora_fim) && (
           <div className="flex gap-1 items-center" title="Horário de início e de finalização (opcional)">
             <CampoHora valor={etapa.hora_inicio} disabled={!editavel} rotulo="Hora de início"
               onSalvar={(v) => onChange(etapa.id, { hora_inicio: v || null })} className="!w-[62px] !py-1 !px-2 !text-xs" />
-            <span className="text-[11px] text-muteddim">às</span>
+            <span className="text-xs text-muteddim">às</span>
             <CampoHora valor={etapa.hora_fim} disabled={!editavel} rotulo="Hora de finalização"
               onSalvar={(v) => onChange(etapa.id, { hora_fim: v || null })}
               className={`!w-[62px] !py-1 !px-2 !text-xs ${etapa.hora_inicio && etapa.hora_fim && etapa.data_prevista_inicio === etapa.data_prevista_fim && String(etapa.hora_fim) < String(etapa.hora_inicio) ? "!border-red" : ""}`} />
           </div>
         )}
-        {etapa.datasInvalidas && <div className="text-[11px] text-red" title={Object.values(etapa.datasInvalidas).join(", ")}>⚠ havia uma data inválida salva ({Object.values(etapa.datasInvalidas).join(", ")}) — digite a data de novo</div>}
+        {etapa.datasInvalidas && <div className="text-xs text-red" title={Object.values(etapa.datasInvalidas).join(", ")}>⚠ havia uma data inválida salva ({Object.values(etapa.datasInvalidas).join(", ")}) — digite a data de novo</div>}
         {calculada ? <SomaDiasSubs subs={subs} /> : <ResumoDiasPeriodo dataInicio={etapa.data_prevista_inicio} dataFim={etapa.data_prevista_fim} />}
-        {datasInvertidas && <div className="text-[11px] text-red">⚠ término antes do início</div>}
-        {depsComSobreposicao.length > 0 && <div className="text-[11px] text-red">⚠ sobreposição de datas com dependência</div>}
+        {datasInvertidas && <div className="text-xs text-red">⚠ término antes do início</div>}
+        {depsComSobreposicao.length > 0 && <div className="text-xs text-red">⚠ sobreposição de datas com dependência</div>}
       </div>
 
       <select value={etapa.status} disabled={!editavel || calculada} onChange={(e) => onChange(etapa.id, { status: e.target.value })} aria-label="Status" title={calculada ? "Calculado pelas sub-etapas" : undefined}
@@ -1290,7 +1290,7 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
           <input type="number" min="0" max="100" value={percLocal} disabled={!editavel} aria-label="Percentual concluído"
             onChange={(e) => setPercLocal(e.target.value)} {...eventosPerc}
             className="input !w-20 !py-1.5 !pl-2 !pr-6 !text-xs text-right" />
-          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-muted">%</span>
+          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted">%</span>
         </div>
       )}
 
@@ -1300,7 +1300,7 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
           Equipe{areas.length > 0 ? ` (${areas.length})` : ""} ▾
         </button>
         <PainelSuspenso ancoraRef={equipeRef} aberto={equipeAberta} onFechar={fecharEquipe} largura={240}>
-            {subs.length > 0 && <div className="text-[11px] text-muted px-2 pb-1.5 mb-1 border-b border-line">Vale para as {subs.length} sub-etapas desta macro (cada sub pode ter equipes a mais).</div>}
+            {subs.length > 0 && <div className="text-xs text-muted px-2 pb-1.5 mb-1 border-b border-line">Vale para as {subs.length} sub-etapas desta macro (cada sub pode ter equipes a mais).</div>}
             {[...AREAS].sort((x, y) => x.localeCompare(y, "pt-BR")).map((a) => (
               <label key={a} className="flex items-center gap-2 px-2 py-1.5 text-sm cursor-pointer rounded-lg hover:bg-panel">
                 <input type="checkbox" className="accent-cyan" checked={areas.includes(a)} disabled={!editavel} onChange={() => onToggleArea(etapa, a)} />
@@ -1316,7 +1316,7 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
           Alocação{alocs.length > 0 ? ` (${new Set(alocs.map((a) => a.recurso_id)).size})` : ""} ▾
         </button>
         <PainelSuspenso ancoraRef={alocRef} aberto={alocAberta} onFechar={fecharAloc} largura={272}>
-            {subs.length > 0 && <div className="text-[11px] text-muted px-2 pb-1.5 mb-1 border-b border-line">Aloca em todas as {subs.length} sub-etapas (com o período de cada uma). Marcado = alocado em todas.</div>}
+            {subs.length > 0 && <div className="text-xs text-muted px-2 pb-1.5 mb-1 border-b border-line">Aloca em todas as {subs.length} sub-etapas (com o período de cada uma). Marcado = alocado em todas.</div>}
             {recursos.length === 0 && <div className="text-sm text-muteddim px-2 py-1.5">Nenhum recurso cadastrado.</div>}
             {recursos.filter((r) => r.ativo !== false || alocs.some((a) => a.recurso_id === r.id)).sort((x, y) => String(x.nome || "").localeCompare(String(y.nome || ""), "pt-BR")).map((r) => (
               <label key={r.id} className={`flex items-center gap-2 px-2 py-1.5 text-sm cursor-pointer rounded-lg hover:bg-panel ${r.ativo === false ? "opacity-60" : ""}`}>
@@ -1364,19 +1364,19 @@ function EtapaRow({ temRotas = false, onToggleComum, alternativa = false, nivel 
 
       {(deps.length > 0 || libera.length > 0 || editavel) && (
         <div className="flex flex-wrap gap-1 w-full sm:w-auto items-center">
-          {deps.length > 0 && <span className="text-[11px] text-muteddim self-center">depende de:</span>}
+          {deps.length > 0 && <span className="text-xs text-muteddim self-center">depende de:</span>}
           {deps.map((d) => (
-            <span key={d.id} title={d.externo ? "Etapa de outro PI" : undefined} className={`inline-flex items-center gap-1 text-[11px] rounded-full pl-2 pr-1 py-0.5 border ${d.externo ? "bg-navy/5 text-navy border-navy/25" : "bg-cyan/5 text-cyan border-cyan/25"}`}>
+            <span key={d.id} title={d.externo ? "Etapa de outro PI" : undefined} className={`inline-flex items-center gap-1 text-xs rounded-full pl-2 pr-1 py-0.5 border ${d.externo ? "bg-navy/5 text-navy border-navy/25" : "bg-cyan/5 text-cyan border-cyan/25"}`}>
               {d.nome}
               {editavel && <button onClick={() => onRemoverDep(d.id)} className="w-4 h-4 rounded-full hover:bg-red/10 hover:text-red flex items-center justify-center" aria-label={`Remover dependência de ${d.nome}`}>✕</button>}
             </span>
           ))}
-          {libera.length > 0 && <span className="text-[11px] text-muteddim self-center ml-1">libera:</span>}
+          {libera.length > 0 && <span className="text-xs text-muteddim self-center ml-1">libera:</span>}
           {libera.map((d) => (
-            <span key={d.id} title="Etapa de outro PI que depende desta" className="inline-flex items-center text-[11px] rounded-full px-2 py-0.5 border bg-amber/5 text-amber border-amber/30">{d.nome}</span>
+            <span key={d.id} title="Etapa de outro PI que depende desta" className="inline-flex items-center text-xs rounded-full px-2 py-0.5 border bg-amber/5 text-amber border-amber/30">{d.nome}</span>
           ))}
           {editavel && onDepExterna && (
-            <button onClick={onDepExterna} className="text-[11px] text-muted hover:text-cyan rounded-full border border-dashed border-line px-2 py-0.5" title="Fazer esta etapa depender de uma etapa de outro PI (obra do contrato ou não)">+ depende de outro PI</button>
+            <button onClick={onDepExterna} className="text-xs text-muted hover:text-cyan rounded-full border border-dashed border-line px-2 py-0.5" title="Fazer esta etapa depender de uma etapa de outro PI (obra do contrato ou não)">+ depende de outro PI</button>
           )}
         </div>
       )}
@@ -1641,7 +1641,7 @@ function AssistenteIA({ pi, etapas, usuario, recursos = [], alocacoes = [], onFe
             </button>
           </div>
           {ouvindo && <div className="text-xs text-red font-semibold">Ouvindo... pode fazer pausas; o microfone continua ligado até você clicar nele de novo.</div>}
-          <div className="text-[11px] text-muteddim">Confira o texto acima antes de interpretar: é exatamente isso que a IA vai receber ({texto.length.toLocaleString("pt-BR")} de 20.000 caracteres). Para cronogramas muito grandes, faça em partes (ex.: uma macro-etapa por vez).</div>
+          <div className="text-xs text-muteddim">Confira o texto acima antes de interpretar: é exatamente isso que a IA vai receber ({texto.length.toLocaleString("pt-BR")} de 20.000 caracteres). Para cronogramas muito grandes, faça em partes (ex.: uma macro-etapa por vez).</div>
         </>}
         {resultado && (
           <>
@@ -1665,7 +1665,7 @@ function AssistenteIA({ pi, etapas, usuario, recursos = [], alocacoes = [], onFe
           </>
         )}
         {erro && <Aviso tipo="erro">{erro}</Aviso>}
-        <div className="text-[11px] text-muteddim">O pedido e o cronograma deste PI são enviados à IA (Anthropic) só para interpretar. Nada é gravado sem você clicar em Aplicar.</div>
+        <div className="text-xs text-muteddim">O pedido e o cronograma deste PI são enviados à IA (Anthropic) só para interpretar. Nada é gravado sem você clicar em Aplicar.</div>
       </div>
     </Modal>
   );
@@ -1777,7 +1777,7 @@ function ModalApagarBloco({ pi, rotaNome, etapas, alocacoes, dependencias, usuar
             {visiveis.map(({ e, prof, eap }) => (
               <label key={e.id} className={`flex items-center gap-2.5 px-3 py-1.5 text-sm cursor-pointer ${marcadas.has(e.id) ? "bg-red/5" : "hover:bg-panel"}`} style={{ paddingLeft: 12 + prof * 20 }}>
                 <input type="checkbox" className="accent-red w-4 h-4 shrink-0" checked={marcadas.has(e.id)} onChange={() => alternar([e.id], !marcadas.has(e.id))} />
-                <span className="font-mono text-[10px] text-muteddim shrink-0">{eap}</span>
+                <span className="font-mono text-xs text-muteddim shrink-0">{eap}</span>
                 <span className={`flex-1 min-w-0 truncate ${prof === 0 ? "font-semibold" : ""}`} title={e.nome}>{e.nome}</span>
                 <span className="hidden sm:inline text-xs text-muted shrink-0">{e.data_prevista_inicio ? isoParaBR(e.data_prevista_inicio) : ""}{textoHorario(e)}</span>
                 <span className="text-xs shrink-0" style={{ color: STATUS_ETAPA[e.status]?.barra }}>{STATUS_ETAPA[e.status]?.rotulo}</span>
@@ -2262,7 +2262,7 @@ function ImportarCronograma({ pi, etapas, usuario, rotaCampo, rotaNome, alocacoe
         </>}
 
         {erro && <Aviso tipo="erro">{erro}</Aviso>}
-        <div className="text-[11px] text-muteddim">O conteúdo do documento é enviado à IA (Anthropic) só para leitura. Nada é gravado antes de você clicar em Importar.</div>
+        <div className="text-xs text-muteddim">O conteúdo do documento é enviado à IA (Anthropic) só para leitura. Nada é gravado antes de você clicar em Importar.</div>
       </div>
     </Modal>
   );

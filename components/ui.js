@@ -93,7 +93,7 @@ export function Esqueleto({ linhas = 3, altura = 64 }) {
 export function EstadoVazio({ icone = "info", titulo, texto, acao }) {
   return (
     <div className="flex flex-col items-center text-center gap-2 py-10 px-6 animar-fade">
-      <div className="w-12 h-12 rounded-2xl bg-white border border-line flex items-center justify-center text-muteddim mb-1">
+      <div className="w-12 h-12 rounded-2xl vidro-1 flex items-center justify-center text-muteddim mb-1">
         <Icone nome={icone} className="w-6 h-6" />
       </div>
       {titulo && <div className="titulo-quadro text-textmain">{titulo}</div>}
@@ -105,7 +105,7 @@ export function EstadoVazio({ icone = "info", titulo, texto, acao }) {
 
 export function CabecalhoPagina({ titulo, subtitulo, acoes }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-5">
+    <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-6">
       <div className="min-w-0">
         <h1 className="titulo-pagina">{titulo}</h1>
         {subtitulo && <p className="text-sm text-muted mt-1">{subtitulo}</p>}
@@ -234,11 +234,11 @@ export function Modal({ titulo, onFechar, children, rodape, largura = "max-w-lg"
     <div className="fixed inset-x-0 top-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 animar-fade text-textmain text-left font-body" role="dialog" aria-modal="true"
       style={{ height: area ? area.altura : "100dvh", top: area ? area.topo : 0 }}>
       <div className="absolute inset-0 bg-navy/50 backdrop-blur-[2px]" onClick={cliqueFora} />
-      <div className={`relative w-full ${largura} bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[94%] animar-modal ${balancar ? "animar-balancar" : ""}`}
+      <div className={`relative w-full ${largura} vidro-3 rounded-t-2xl sm:rounded-2xl flex flex-col max-h-[94%] animar-modal ${balancar ? "animar-balancar" : ""}`}
         onInput={() => { sujoRef.current = true; }} onChange={() => { sujoRef.current = true; }}>
         <div className="sm:hidden mx-auto mt-2 h-1.5 w-10 rounded-full bg-line" />
         <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3 border-b border-line">
-          <div className="font-head font-bold text-lg leading-tight min-w-0 truncate">{titulo}</div>
+          <div className="titulo-destaque min-w-0 truncate">{titulo}</div>
           <button onClick={fecharComCuidado} className="btn btn-fantasma !p-2 -mr-2 shrink-0" aria-label="Fechar">
             <Icone nome="fechar" className="w-5 h-5" />
           </button>
@@ -275,7 +275,7 @@ export function TelaSucesso({ titulo, texto, children }) {
 // seletor segmentado (abas pequenas)
 export function Segmentado({ opcoes, valor, onChange, className = "" }) {
   return (
-    <div className={`flex bg-white border border-line rounded-xl p-1 gap-1 ${className}`} role="tablist">
+    <div className={`flex vidro-1 rounded-xl p-1 gap-1 ${className}`} role="tablist">
       {opcoes.map(([v, l]) => (
         <button key={v} type="button" role="tab" aria-selected={valor === v} onClick={() => onChange(v)}
           className={`flex-1 py-2.5 px-2 rounded-lg text-sm font-semibold transition-all ${valor === v ? "bg-cyan text-white shadow-sm" : "text-muted hover:text-textmain"}`}>
@@ -372,7 +372,7 @@ export function PainelSuspenso({ ancoraRef, aberto, onFechar, largura = 256, alt
   if (!aberto || !pos || typeof document === "undefined") return null;
   return createPortal(
     <div ref={painelRef} role="listbox"
-      className={`fixed z-[70] bg-white border border-line rounded-xl shadow-2xl p-1.5 overflow-auto rolagem-fina animar-fade text-textmain ${className}`}
+      className={`fixed z-[70] vidro-3 rounded-xl p-2 overflow-auto rolagem-fina animar-fade text-textmain ${className}`}
       style={pos}>
       {children}
     </div>,
@@ -390,7 +390,7 @@ export function AbasCronograma({ piId, qtdPendentes = 0 }) {
     ["/cronograma/solicitacoes", "Solicitações de alteração"],
   ];
   return (
-    <div className="flex gap-1 overflow-x-auto bg-white border-b border-line px-4 md:px-6" role="tablist">
+    <div className="flex gap-1 overflow-x-auto vidro-2 border-b px-4 md:px-6" role="tablist">
       {abas.map(([href, rotulo]) => {
         const ativa = pathname === href;
         return (

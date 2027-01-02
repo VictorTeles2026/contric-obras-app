@@ -554,7 +554,7 @@ function TabelaOrcadoRealizado({ tipo, titulo, colOrcado, colRealizado, categori
                       </span>
                     </div>
                     {apontado[l.cat.id] > 0 && (
-                      <div className="text-[11px] text-cyan mt-0.5 whitespace-nowrap" title="Horas classificadas nos lançamentos abaixo">
+                      <div className="text-xs text-cyan mt-0.5 whitespace-nowrap" title="Horas classificadas nos lançamentos abaixo">
                         inclui {fmtValor(apontado[l.cat.id], tipo)} lançadas
                       </div>
                     )}

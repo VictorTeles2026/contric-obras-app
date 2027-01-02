@@ -70,13 +70,13 @@ export default function PainelShell({ children }) {
     return (
       <Link key={item.href} href={item.href} aria-current={ativo ? "page" : undefined}
         onClick={() => setTimeout(() => setBusca(window.location.search), 0)}
-        className={`group flex items-center gap-2.5 rounded-lg px-2.5 ${compacto ? "py-3" : "py-[7px]"} text-[13.5px] transition-colors ${
+        className={`group flex items-center gap-2.5 rounded-lg px-2.5 ${compacto ? "py-3" : "py-2"} text-sm transition-colors ${
           ativo ? "bg-superficie text-textmain font-semibold shadow-[0_1px_2px_rgba(15,42,68,0.08)] ring-1 ring-line" : "text-muted hover:bg-superficie/70 hover:text-textmain"
         }`}>
         <Icone nome={item.icone} className={`w-[17px] h-[17px] shrink-0 ${ativo ? "text-cyan" : "text-muteddim group-hover:text-muted"}`} />
         <span className="flex-1 truncate">{item.label}</span>
         {item.href === "/aprovacoes" && pendencias > 0 && (
-          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-amber/15 text-amber text-[11px] font-semibold flex items-center justify-center tabular-nums">{pendencias}</span>
+          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-amber/15 text-amber text-xs font-semibold flex items-center justify-center tabular-nums">{pendencias}</span>
         )}
       </Link>
     );
@@ -84,12 +84,12 @@ export default function PainelShell({ children }) {
 
   const rodapeUsuario = (
     <div className="pt-3 mt-3 border-t border-line flex items-center gap-2 px-1">
-      <div className="w-8 h-8 rounded-full bg-navy text-white flex items-center justify-center text-[11px] font-semibold shrink-0">
+      <div className="w-8 h-8 rounded-full bg-navy text-white flex items-center justify-center text-xs font-semibold shrink-0">
         {(usuario.nome || "?").split(" ").slice(0, 2).map((p) => p[0]).join("").toUpperCase()}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-medium text-textmain truncate">{usuario.nome}</div>
-        <div className="text-[11px] text-muteddim">{ROTULO_PERFIL[usuario.perfil] || usuario.perfil}</div>
+        <div className="text-sm font-medium text-textmain truncate">{usuario.nome}</div>
+        <div className="text-xs text-muteddim">{ROTULO_PERFIL[usuario.perfil] || usuario.perfil}</div>
       </div>
       <BotaoTema />
       <button onClick={() => setTrocandoSenha(true)} title="Alterar minha senha" aria-label="Alterar minha senha" className="p-2 rounded-lg text-muted hover:bg-panel hover:text-textmain">
@@ -117,7 +117,7 @@ export default function PainelShell({ children }) {
       <div className="flex flex-col gap-px">{topo.map((item) => itemMenu(item, compacto))}</div>
       {secoes.map(([grupo, itens]) => (
         <div key={grupo} className="flex flex-col gap-px mt-4">
-          <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muteddim">{grupo}</div>
+          <div className="px-2.5 pb-1 text-xs font-semibold uppercase tracking-[0.08em] text-muteddim">{grupo}</div>
           {itens.map((item) => itemMenu(item, compacto))}
         </div>
       ))}
@@ -128,9 +128,9 @@ export default function PainelShell({ children }) {
   );
 
   return (
-    <div className="min-h-[100dvh] flex flex-col md:flex-row bg-panel">
+    <div className="min-h-[100dvh] flex flex-col md:flex-row">
       {/* Sidebar — desktop */}
-      <aside className="hidden md:flex md:flex-col print:!hidden w-60 shrink-0 bg-panel border-r border-line px-3 py-4 sticky top-0 h-screen">
+      <aside className="hidden md:flex md:flex-col print:!hidden w-60 shrink-0 vidro-2 border-r px-3 py-4 sticky top-0 h-screen">
         <div className="mb-5 px-1 flex items-center justify-between"><Logo tamanho="md" adaptavel /><SinoNotificacoes usuario={usuario} escuro={false} /></div>
         <nav className="flex flex-col overflow-y-auto rolagem-fina -mx-1 px-1">
           {menuAgrupado(false)}
@@ -140,7 +140,7 @@ export default function PainelShell({ children }) {
       </aside>
 
       {/* Topbar — mobile */}
-      <header className="md:hidden print:hidden sticky top-0 z-30 bg-superficie/95 backdrop-blur border-b border-line" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+      <header className="md:hidden print:hidden sticky top-0 z-30 vidro-2 vidro-flutua border-b" style={{ paddingTop: "env(safe-area-inset-top)" }}>
         <div className="flex items-center justify-between px-4 h-14">
           <Logo tamanho="sm" adaptavel />
           <div className="flex items-center gap-1 min-w-0">
@@ -157,18 +157,18 @@ export default function PainelShell({ children }) {
       </main>
 
       {/* Nav inferior — mobile: atalhos principais + "Mais" com o restante do menu */}
-      <nav className="md:hidden print:hidden fixed bottom-0 left-0 right-0 z-30 bg-superficie/95 backdrop-blur border-t border-line" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+      <nav className="md:hidden print:hidden fixed bottom-0 left-0 right-0 z-30 vidro-2 vidro-flutua border-t" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
         <div className="flex justify-around px-1">
           {principais.map((item) => {
             const ativo = itemAtivo(item, pathname, busca);
             return (
               <Link key={item.href} href={item.href}
-                className={`relative flex-1 flex flex-col items-center gap-1 pt-2.5 pb-2 min-h-[58px] text-[11px] font-medium ${ativo ? "text-cyan" : "text-muteddim"}`}>
+                className={`relative flex-1 flex flex-col items-center gap-1 pt-2.5 pb-2 min-h-[64px] text-xs tracking-tight whitespace-nowrap font-medium ${ativo ? "text-cyan" : "text-muteddim"}`}>
                 <span className={`absolute top-0 h-[3px] w-8 rounded-b-full ${ativo ? "bg-cyan" : ""}`} />
                 <span className="relative">
                   <Icone nome={item.icone} className="w-[22px] h-[22px]" />
                   {item.href === "/aprovacoes" && pendencias > 0 && (
-                    <span className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber text-white text-[10px] font-bold flex items-center justify-center">{pendencias}</span>
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber text-white text-xs font-bold flex items-center justify-center">{pendencias}</span>
                   )}
                 </span>
                 {item.label}
@@ -176,7 +176,7 @@ export default function PainelShell({ children }) {
             );
           })}
           <button onClick={() => setMenuAberto(true)}
-            className={`flex-1 flex flex-col items-center gap-1 pt-2.5 pb-2 min-h-[58px] text-[11px] font-medium ${!principais.some((i) => itemAtivo(i, pathname, busca)) ? "text-cyan" : "text-muteddim"}`}>
+            className={`flex-1 flex flex-col items-center gap-1 pt-2.5 pb-2 min-h-[64px] text-xs tracking-tight whitespace-nowrap font-medium ${!principais.some((i) => itemAtivo(i, pathname, busca)) ? "text-cyan" : "text-muteddim"}`}>
             <Icone nome="menu" className="w-[22px] h-[22px]" />
             Mais
           </button>
@@ -189,7 +189,7 @@ export default function PainelShell({ children }) {
       {menuAberto && (
         <div className="md:hidden fixed inset-0 z-50 animar-fade">
           <div className="absolute inset-0 bg-navy/40" onClick={() => setMenuAberto(false)} />
-          <div className="absolute bottom-0 left-0 right-0 bg-panel rounded-t-2xl p-4 animar-subir max-h-[85dvh] overflow-y-auto"
+          <div className="absolute bottom-0 left-0 right-0 vidro-3 rounded-t-2xl p-4 animar-subir max-h-[85dvh] overflow-y-auto"
             style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
             <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-line" />
             <div className="flex items-center justify-between mb-3 px-1">

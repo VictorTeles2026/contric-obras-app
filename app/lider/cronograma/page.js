@@ -45,11 +45,11 @@ export default function LiderCronogramaPage() {
                     </div>
                     <a href={`/equipe/ocorrencia?pi=${pi.id}`} className="shrink-0 flex flex-col items-center gap-0.5 rounded-xl border border-line bg-white px-2.5 py-1.5 text-amber active:bg-panel" aria-label={`Registrar ocorrência no PI ${pi.codigo}`}>
                       <Icone nome="alerta" className="w-6 h-6" />
-                      <span className="text-[10px] font-semibold">Ocorrência</span>
+                      <span className="text-xs font-semibold">Ocorrência</span>
                     </a>
                     <button onClick={() => setQrPi(pi)} className="shrink-0 flex flex-col items-center gap-0.5 rounded-xl border border-line bg-white px-2.5 py-1.5 text-cyan active:bg-panel" aria-label={`QR Code do PI ${pi.codigo}`}>
                       <Icone nome="qr" className="w-6 h-6" />
-                      <span className="text-[10px] font-semibold">QR Code</span>
+                      <span className="text-xs font-semibold">QR Code</span>
                     </button>
                   </div>
                   <ResumoObra pi={pi} etapas={doPi} usuario={usuario} />
@@ -101,7 +101,7 @@ function ResumoObra({ pi, etapas, usuario }) {
   const h = (v) => `${(Number(v) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}h`;
   const tot = (campo) => fin.soma(linhas, campo);
   const Celula = ({ rotulo, valor, cor = "" }) => (
-    <div className="min-w-0"><div className="text-[11px] text-muted">{rotulo}</div><div className={`font-head font-bold text-xl tabular-nums ${cor}`}>{valor}</div></div>
+    <div className="min-w-0"><div className="text-xs text-muted">{rotulo}</div><div className={`font-head font-bold text-xl tabular-nums ${cor}`}>{valor}</div></div>
   );
   return (
     <div className="cartao p-3.5">
@@ -125,7 +125,7 @@ function ResumoObra({ pi, etapas, usuario }) {
                     <th className="py-1.5 px-1 titulo-secao text-right">Consumo</th><th className="py-1.5 px-1 titulo-secao text-right">Resultado</th>
                   </tr></thead>
                   <tbody>
-                    {[...linhas.map(({ c, it }) => ({ k: c.id, rot: <><span className="font-mono text-[11px] text-muted mr-1">{c.codigo}</span>{c.nome}</>, o: Number(it.valor_orcado) || 0, r: Number(it.valor_realizado) || 0 })),
+                    {[...linhas.map(({ c, it }) => ({ k: c.id, rot: <><span className="font-mono text-xs text-muted mr-1">{c.codigo}</span>{c.nome}</>, o: Number(it.valor_orcado) || 0, r: Number(it.valor_realizado) || 0 })),
                       { k: "total", rot: <strong>Total</strong>, o: tot("valor_orcado"), r: tot("valor_realizado"), total: true }].map((l) => {
                       const res = l.o - l.r;
                       return (
@@ -140,7 +140,7 @@ function ResumoObra({ pi, etapas, usuario }) {
                   </tbody>
                 </table>
               )}
-              <div className="text-[11px] text-muteddim mt-1.5 px-1">Resultado = Orçado − Consumo · verde: dentro do orçado · vermelho: acima.</div>
+              <div className="text-xs text-muteddim mt-1.5 px-1">Resultado = Orçado − Consumo · verde: dentro do orçado · vermelho: acima.</div>
             </div>
           )}
         </>

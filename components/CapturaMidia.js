@@ -141,7 +141,7 @@ export default function CapturaMidia({ value, onChange, compacto, baseNome }) {
             </div>
           ))}
           {Array.from({ length: enviando }).map((_, i) => (
-            <div key={`env-${i}`} className={`${tamanhoMiniatura} rounded-lg border border-dashed border-cyan/50 bg-cyan/5 flex flex-col items-center justify-center gap-1 text-cyan text-[11px]`}>
+            <div key={`env-${i}`} className={`${tamanhoMiniatura} rounded-lg border border-dashed border-cyan/50 bg-cyan/5 flex flex-col items-center justify-center gap-1 text-cyan text-xs`}>
               <Spinner className="w-5 h-5" /> Enviando
             </div>
           ))}

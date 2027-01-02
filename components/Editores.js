@@ -805,7 +805,7 @@ export function ModalAplicarModelo({ alvos, onFechar, onAplicado, titulo }) {
               className={`text-left rounded-xl border p-3 ${modeloId === m.id ? "border-cyan bg-cyan/5 ring-2 ring-cyan/20" : "border-line hover:bg-panel"}`}>
               <div className="flex items-start justify-between gap-2"><span className="font-semibold text-sm">{m.nome}</span>{m.proprio && <span className="selo bg-[#8E5CD9]/10 text-[#8E5CD9] shrink-0">da equipe</span>}</div>
               {m.descricao && <div className="text-xs text-muted mt-0.5">{m.descricao}</div>}
-              <div className="text-[11px] text-muteddim mt-1">{m.etapas.length} macro · {m.etapas.reduce((s, e) => s + (e.subs?.length || 0), 0)} sub-etapas · ≈ {duracaoModelo(m)} dias corridos</div>
+              <div className="text-xs text-muteddim mt-1">{m.etapas.length} macro · {m.etapas.reduce((s, e) => s + (e.subs?.length || 0), 0)} sub-etapas · ≈ {duracaoModelo(m)} dias corridos</div>
             </button>
           ))}
         </div>

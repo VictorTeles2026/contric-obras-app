@@ -126,7 +126,7 @@ export default function DocumentosNaoAbertos({ usuario, pis }) {
                     <span className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${cor}`}><Icone nome={icone} className="w-4 h-4" /></span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-semibold truncate">{a.nome}</span>
-                      <span className="block text-[11px] text-muteddim">{a.data ? formatarDataHora(a.data) : "—"}</span>
+                      <span className="block text-xs text-muteddim">{a.data ? formatarDataHora(a.data) : "—"}</span>
                     </span>
                     <span className="w-2 h-2 rounded-full bg-cyan shrink-0" aria-label="não aberto" />
                   </button>

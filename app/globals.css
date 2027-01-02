@@ -12,13 +12,32 @@
   --cor-green: 46 158 68;
   --cor-amber: 201 122 33;
   --cor-red: 214 69 69;
-  --cor-panel: 244 247 251;
+  --cor-panel: 241 245 250;
   --cor-superficie: 255 255 255;
   --cor-line: 220 228 238;
-  --cor-muted: 91 107 133;
-  --cor-muteddim: 138 153 174;
+  /* três níveis de texto: principal · secundário · apoio (todos legíveis sobre o vidro) */
+  --cor-muted: 74 90 115;
+  --cor-muteddim: 98 114 138;
   --cor-textmain: 15 42 68;
+  /* vidro em camadas: 1 = cartões · 2 = barras · 3 = janelas e listas (a mais próxima é a mais opaca) */
+  --vidro-1: rgb(255 255 255 / 0.78);
+  --vidro-2: rgb(255 255 255 / 0.72);
+  --vidro-3: rgb(255 255 255 / 0.93);
+  --vidro-topo: rgb(11 46 68 / 0.9);
+  --vidro-borda: rgb(203 215 229 / 0.85);
+  --vidro-brilho: rgb(255 255 255 / 0.9);
+  --sombra-1: 0 1px 2px rgb(14 27 61 / 0.05), 0 4px 16px rgb(14 27 61 / 0.05);
+  --sombra-2: 0 2px 16px rgb(14 27 61 / 0.07);
+  --sombra-3: 0 24px 64px rgb(14 27 61 / 0.26), 0 4px 16px rgb(14 27 61 / 0.1);
+  --fundo-a: rgb(23 128 174 / 0.16);
+  --fundo-b: rgb(46 158 68 / 0.1);
+  /* grade do computador: múltiplos de 4 (2 só para ajuste fino de selos e linhas de apoio) */
+  --g-05: 2px; --g-15: 8px; --g-25: 8px; --g-3: 12px; --g-35: 12px; --g-5: 20px; --g-7: 28px; --g-9: 36px; --g-11: 44px;
   color-scheme: light;
+}
+/* grade do celular: múltiplos de 8 (meio passo de 4) */
+@media screen and (max-width: 767px) {
+  :root { --g-05: 4px; --g-15: 8px; --g-25: 8px; --g-3: 16px; --g-35: 16px; --g-5: 16px; --g-7: 24px; --g-9: 32px; --g-11: 40px; }
 }
 html[data-theme="dark"] {
   --cor-navy: 14 58 87;
@@ -31,8 +50,19 @@ html[data-theme="dark"] {
   --cor-superficie: 15 36 54;
   --cor-line: 32 57 80;
   --cor-muted: 167 182 201;
-  --cor-muteddim: 111 129 153;
+  --cor-muteddim: 134 152 176;
   --cor-textmain: 230 238 246;
+  --vidro-1: rgb(20 46 68 / 0.66);
+  --vidro-2: rgb(12 31 47 / 0.74);
+  --vidro-3: rgb(17 40 60 / 0.95);
+  --vidro-topo: rgb(11 40 60 / 0.9);
+  --vidro-borda: rgb(70 104 134 / 0.45);
+  --vidro-brilho: rgb(255 255 255 / 0.06);
+  --sombra-1: 0 1px 2px rgb(0 0 0 / 0.25), 0 4px 16px rgb(0 0 0 / 0.18);
+  --sombra-2: 0 2px 16px rgb(0 0 0 / 0.3);
+  --sombra-3: 0 24px 64px rgb(0 0 0 / 0.55), 0 4px 16px rgb(0 0 0 / 0.3);
+  --fundo-a: rgb(36 144 194 / 0.2);
+  --fundo-b: rgb(92 194 116 / 0.08);
   color-scheme: dark;
 }
 /* no escuro, os fundos brancos escritos direto nas telas (bg-white) viram superfície escura */
@@ -56,6 +86,14 @@ html[data-theme="dark"] .logo-no-escuro { display: inline-block; }
 
 html, body {
   min-height: 100%;
+}
+/* fundo com luz suave: é o que dá profundidade ao vidro. Fixo, não rola com a página */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(60rem 40rem at 100% -10%, var(--fundo-a), transparent 70%),
+    radial-gradient(50rem 40rem at 10% 110%, var(--fundo-b), transparent 70%),
+    radial-gradient(40rem 30rem at -5% 0%, var(--fundo-a), transparent 65%);
 }
 
 body {
@@ -98,6 +136,9 @@ input[type="date"], input[type="time"] {
 html, body { overflow-x: clip; }
 img, video, canvas { max-width: 100%; }
 select.input, input.input { max-width: 100%; text-overflow: ellipsis; }
+/* faixas de abas: deslizam para o lado, sem barra de rolagem aparente */
+[role="tablist"].overflow-x-auto { overflow-y: hidden; scrollbar-width: none; }
+[role="tablist"].overflow-x-auto::-webkit-scrollbar { display: none; }
 .titulo-pagina, .titulo-destaque, .titulo-quadro { overflow-wrap: anywhere; }
 @media (max-width: 767px) {
   [role="dialog"] { max-width: 100vw; }
@@ -135,7 +176,7 @@ select.input, input.input { max-width: 100%; text-overflow: ellipsis; }
   .btn-sm {
     @apply px-3 py-1.5 text-xs;
   }
-  .btn-primario { @apply bg-cyan text-white shadow-sm hover:bg-[#0a7594]; }
+  .btn-primario { @apply bg-cyan text-white shadow-[0_2px_8px_rgba(23,128,174,0.28)] hover:bg-[#0a7594]; }
   .btn-escuro { @apply bg-navy text-white shadow-sm hover:bg-navysoft; }
   .btn-sucesso { @apply bg-green text-white shadow-sm hover:bg-[#288a3b]; }
   .btn-alerta { @apply bg-amber text-white shadow-sm hover:bg-[#b36c1d]; }
@@ -152,34 +193,65 @@ select.input, input.input { max-width: 100%; text-overflow: ellipsis; }
   .chip-ativo { @apply border-cyan bg-cyan text-white hover:border-cyan hover:text-white; }
 
   /* ---------- superfícies ---------- */
-  .cartao {
-    @apply rounded-xl border border-line bg-superficie shadow-[0_1px_2px_rgba(14,27,61,0.04)];
+  /* vidro 1 (cartões): só transparência, sem desfoque — leve mesmo com dezenas de cartões,
+     e não interfere em janelas position:fixed abertas de dentro deles */
+  .cartao, .vidro-1 {
+    border: 1px solid var(--vidro-borda);
+    background-color: var(--vidro-1);
+    box-shadow: inset 0 1px 0 var(--vidro-brilho), var(--sombra-1);
+  }
+  .cartao { @apply rounded-xl; }
+  /* vidro 2 (barras): `vidro-flutua` liga o desfoque nas que passam por cima do conteúdo */
+  .vidro-2 { background-color: var(--vidro-2); border-color: var(--vidro-borda); }
+  .vidro-flutua { -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); box-shadow: var(--sombra-2); }
+  .vidro-topo { background-color: var(--vidro-topo); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); }
+  /* vidro 3 (janelas, listas suspensas): a camada mais próxima de quem usa */
+  .vidro-3 {
+    border: 1px solid var(--vidro-borda);
+    background-color: var(--vidro-3);
+    -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6);
+    box-shadow: inset 0 1px 0 var(--vidro-brilho), var(--sombra-3);
   }
   .cartao-interativo {
     @apply transition-all hover:-translate-y-px hover:border-cyan/40 hover:shadow-md active:translate-y-0;
   }
-  /* ---- escala tipográfica padrão (use estas classes em vez de tamanhos soltos) ----
+  /* ---- hierarquia visual: 4 tamanhos (24 · 16 · 14 · 12) + peso e cor ----
      titulo-pagina   → título principal da página (h1)
      titulo-destaque → nome do item em foco num cabeçalho de detalhe (PI, recurso, obra)
      titulo-quadro   → título de quadro / cartão / seção (h2)
      titulo-secao    → rótulo pequeno em maiúsculas (cabeçalho de tabela, grupo)
      texto-apoio     → linha secundária (datas, detalhes) */
-  .titulo-pagina { @apply font-head text-xl font-semibold leading-tight tracking-tight text-textmain md:text-2xl; }
-  .titulo-destaque { @apply font-head text-lg font-semibold leading-tight tracking-tight; }
-  .titulo-quadro { @apply font-head text-[15px] font-semibold leading-tight; }
+  .titulo-pagina { @apply font-head text-2xl font-bold tracking-tight text-textmain; }
+  .titulo-destaque { @apply font-head text-base font-bold tracking-tight; }
+  .titulo-quadro { @apply font-head text-base font-semibold; }
   .texto-apoio { @apply text-xs text-muted; }
   .titulo-secao {
-    @apply text-[11px] font-semibold uppercase tracking-wider text-muteddim;
+    @apply text-xs font-semibold uppercase tracking-wide text-muteddim;
   }
   .selo {
-    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold;
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold;
   }
 }
 
 /* no celular, botões pequenos e chips ganham altura mínima de toque (~40px);
    no desktop continuam compactos para o mouse */
 @media (max-width: 767px), (pointer: coarse) {
-  .btn-sm, .chip { min-height: 40px; }
+  .btn, .chip, .input { min-height: 40px; }
+  .btn-lg, .input-lg { min-height: 56px; }
+}
+/* sem desfoque (navegador antigo), com "reduzir transparência" ligado ou na impressão: tudo sólido */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .vidro-2, .vidro-3 { background-color: rgb(var(--cor-superficie)); }
+  .vidro-topo { background-color: #0B2E44; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .cartao, .vidro-1, .vidro-2, .vidro-3 { background-color: rgb(var(--cor-superficie)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .vidro-topo { background-color: #0B2E44; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  body::before { display: none; }
+}
+@media print {
+  body::before { display: none; }
+  .cartao, .vidro-1, .vidro-2, .vidro-3 { background-color: rgb(var(--cor-superficie)); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 @layer utilities {

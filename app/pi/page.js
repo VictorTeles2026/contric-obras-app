@@ -110,10 +110,10 @@ function ListaLateral({ idAtual }) {
             <Link key={p.id} href={`/pi?id=${p.id}`} onClick={() => setAberta(false)}
               className={`block px-4 py-3 border-b border-line/60 ${ativo ? "bg-cyan/10 shadow-[inset_3px_0_0_rgb(var(--cor-cyan))]" : "hover:bg-panel"}`}>
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[13px] font-semibold text-cyan">{p.codigo}</span>
-                {prog !== null && <span className={`font-mono text-[11px] tabular-nums ${atrasado(p.id) ? "text-red" : "text-muted"}`}>{atrasado(p.id) ? "● " : ""}{prog}%</span>}
+                <span className="font-mono text-sm font-semibold text-cyan">{p.codigo}</span>
+                {prog !== null && <span className={`font-mono text-xs tabular-nums ${atrasado(p.id) ? "text-red" : "text-muted"}`}>{atrasado(p.id) ? "● " : ""}{prog}%</span>}
               </div>
-              <div className="text-[13px] font-semibold truncate">{p.cliente}</div>
+              <div className="text-sm font-semibold truncate">{p.cliente}</div>
               {p.projeto && <div className="text-xs text-muted truncate">{p.projeto}</div>}
             </Link>
           );
@@ -597,7 +597,7 @@ function AbaResumo({ pi, usuario, irPara, obras = null }) {
         <button onClick={() => irPara("cronograma")} className="cartao p-4 flex flex-col text-left min-w-0 hover:shadow-md hover:-translate-y-0.5 transition-all">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">Finalização prevista</div>
           <div className="flex-1 flex flex-col justify-center py-2" style={{ opacity: 0.25 + 0.75 * t, transform: `translateY(${(1 - t) * 8}px)` }}>
-            <div className="font-head font-bold text-3xl tabular-nums text-navy">{finalizacao ? formatarData(finalizacao) : "—"}</div>
+            <div className="font-head font-bold text-3xl tabular-nums tracking-tighter text-navy">{finalizacao ? formatarData(finalizacao) : "—"}</div>
             {finalizacao && <div className="text-sm text-muted mt-1">{diasFinal < 0 ? `há ${Math.abs(diasFinal)} dia(s)` : diasFinal === 0 ? "hoje" : `em ${diasFinal} dia(s)`}</div>}
           </div>
           <div className="texto-apoio leading-snug">

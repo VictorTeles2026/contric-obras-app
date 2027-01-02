@@ -216,7 +216,7 @@ export default function ControleHorasPage() {
                         const dt = dataLocal(d); const fds = dt.getDay() === 0 || dt.getDay() === 6;
                         return (
                           <th key={d} className={`px-1 py-1.5 font-mono font-medium text-center border-b border-line min-w-[44px] ${fds ? "bg-panel text-muteddim" : "text-muted"} ${d === hojeISO() ? "!text-red" : ""}`}>
-                            <div className="text-[10px]">{DIAS_SEMANA[dt.getDay()]}</div>
+                            <div className="text-xs">{DIAS_SEMANA[dt.getDay()]}</div>
                             <div>{String(dt.getDate()).padStart(2, "0")}/{String(dt.getMonth() + 1).padStart(2, "0")}</div>
                           </th>
                         );
@@ -229,7 +229,7 @@ export default function ControleHorasPage() {
                       <tr key={g.chave} className="hover:bg-cyan/[0.03]">
                         <td className="sticky left-0 z-10 bg-white px-3 py-2 border-b border-r border-line/70 max-w-[260px]">
                           <div className="font-semibold text-sm truncate">{g.chave}</div>
-                          {g.detalhe && <div className="text-[11px] text-muted truncate">{g.detalhe}</div>}
+                          {g.detalhe && <div className="text-xs text-muted truncate">{g.detalhe}</div>}
                         </td>
                         {dias.map((d) => {
                           const doDia = g.itens.filter((l) => l.data === d);
@@ -414,7 +414,7 @@ function HorasOrcadas({ pis }) {
                   {colunas.map((c) => (
                     <th key={c.chave} title={c.dica} className="px-3 py-2 text-right border-b border-line min-w-[110px] align-bottom cursor-help">
                       <div className="font-mono font-bold text-xs text-textmain">{c.titulo}</div>
-                      {c.sub && <div className="text-[11px] font-normal text-muted truncate max-w-[140px] ml-auto">{c.sub}</div>}
+                      {c.sub && <div className="text-xs font-normal text-muted truncate max-w-[140px] ml-auto">{c.sub}</div>}
                     </th>
                   ))}
                 </tr>

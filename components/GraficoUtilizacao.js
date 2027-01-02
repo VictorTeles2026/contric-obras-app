@@ -191,7 +191,7 @@ export default function GraficoUtilizacao({ recursos, alocacoes, pis, carregando
                 <div className="shrink-0 sticky left-0 bg-white z-30" style={{ width: LABEL_W }} />
                 <div className="relative h-7" style={{ width: largura }}>
                   {marcas.map((t) => (
-                    <div key={t} className="absolute top-0 h-full text-[11px] text-muteddim border-l border-line pl-1 pt-1.5 tabular-nums" style={{ left: x(t) }}>{dataCurta(t)}</div>
+                    <div key={t} className="absolute top-0 h-full text-xs text-muteddim border-l border-line pl-1 pt-1.5 tabular-nums" style={{ left: x(t) }}>{dataCurta(t)}</div>
                   ))}
                 </div>
               </div>

@@ -59,7 +59,7 @@ export default function PortalCliente() {
 
   return (
     <div className="min-h-[100dvh] bg-zinc-100 text-zinc-900">
-      <header className="sticky top-0 z-30 bg-zinc-900 text-zinc-100 shadow-lg" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+      <header className="sticky top-0 z-30 bg-zinc-900/90 backdrop-blur-lg text-zinc-100 shadow-lg" style={{ paddingTop: "env(safe-area-inset-top)" }}>
         <div className="max-w-[1500px] mx-auto px-4 md:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img src="/logo-claro.png" alt="Contric" className="h-11 w-auto shrink-0" />
@@ -76,10 +76,10 @@ export default function PortalCliente() {
       </header>
 
       <main className="max-w-[1500px] mx-auto p-4 md:p-6" style={{ paddingBottom: "max(2rem, env(safe-area-inset-bottom))" }}>
-        {erro && <div className="rounded-xl bg-red-50 border border-red-200 text-red-700 p-4 text-sm mb-4">{erro}</div>}
+        {erro && <div className="rounded-xl bg-red/10 border border-red/40 text-red p-4 text-sm mb-4">{erro}</div>}
         {!dados && !erro && <div className="flex justify-center py-16"><Spinner className="w-7 h-7 text-zinc-500" /></div>}
         {dados && dados.obras.length === 0 && (
-          <div className="rounded-2xl bg-white border border-zinc-200 p-8 text-center">
+          <div className="rounded-2xl vidro-1 p-8 text-center">
             <div className="titulo-destaque">Nenhuma obra liberada ainda</div>
             <p className="text-sm text-zinc-500 mt-1">Quando a Contric liberar o acesso a uma obra, ela aparecerá aqui e você receberá um e-mail.</p>
             <button onClick={carregar} className="mt-4 rounded-lg border border-zinc-300 px-4 py-2 text-sm font-semibold hover:bg-zinc-50">Atualizar</button>
@@ -90,7 +90,7 @@ export default function PortalCliente() {
           // computador: obras numa coluna lateral fixa · celular: obras em faixa rolável no topo
           <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-6 lg:items-start">
             <aside className="lg:sticky lg:top-[88px]">
-              <div className="hidden lg:block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2 px-1">Minhas obras ({dados.obras.length})</div>
+              <div className="hidden lg:block text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-2 px-1">Minhas obras ({dados.obras.length})</div>
               <div className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-visible pb-2 lg:pb-0 mb-4 lg:mb-0 -mx-4 px-4 lg:mx-0 lg:px-0">
                 {dados.obras.map((o) => {
                   const sel = o.pi.id === obraId;
@@ -98,8 +98,8 @@ export default function PortalCliente() {
                     <button key={o.pi.id} onClick={() => setObraId(o.pi.id)}
                       className={`shrink-0 lg:shrink text-left rounded-xl border px-4 py-3 transition-colors w-[230px] lg:w-full ${o.pi.pi_pai_id ? "lg:ml-4 lg:w-[calc(100%-1rem)]" : ""} ${sel ? "bg-zinc-900 text-white border-zinc-900 shadow-md" : "bg-white border-zinc-200 hover:border-zinc-400"}`}>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-bold text-sm">{o.pi.pi_pai_id ? "↳ " : ""}{o.pi.codigo}{o.filhos?.length ? <span className={`ml-1.5 text-[10px] font-sans font-semibold ${sel ? "text-zinc-300" : "text-zinc-500"}`}>CONTRATO</span> : null}</span>
-                        <span className={`text-[10px] font-semibold uppercase tracking-wide ${sel ? "text-zinc-400" : "text-zinc-400"}`}>{STATUS_PI[chaveStatus(o.pi)] || ""}</span>
+                        <span className="font-mono font-bold text-sm">{o.pi.pi_pai_id ? "↳ " : ""}{o.pi.codigo}{o.filhos?.length ? <span className={`ml-1.5 text-xs font-sans font-semibold ${sel ? "text-zinc-300" : "text-zinc-500"}`}>CONTRATO</span> : null}</span>
+                        <span className={`text-xs font-semibold uppercase tracking-wide ${sel ? "text-zinc-400" : "text-zinc-400"}`}>{STATUS_PI[chaveStatus(o.pi)] || ""}</span>
                       </div>
                       <div className={`text-xs leading-snug mt-0.5 line-clamp-2 ${sel ? "text-zinc-300" : "text-zinc-500"}`}>{o.pi.projeto || o.pi.cliente}</div>
                     </button>
@@ -185,7 +185,7 @@ function EnviarTransfer({ pi, onEnviado }) {
     if (ok) onEnviado?.();
   };
   return (
-    <section className="rounded-2xl bg-white border border-amber-300 overflow-hidden">
+    <section className="rounded-2xl bg-white border border-amber/40 overflow-hidden">
       <div className="px-5 py-3.5 border-b border-zinc-200 flex flex-wrap items-center gap-2">
         <span>⏳</span>
         <h2 className="titulo-quadro">Contric Transfer — enviar arquivos</h2>
@@ -198,7 +198,7 @@ function EnviarTransfer({ pi, onEnviado }) {
       <div className="px-5 py-3 text-xs text-zinc-500">
         Envie arquivos para a equipe Contric desta obra ({pi.codigo}), até 50 MB cada. Eles ficam disponíveis por <strong>10 dias</strong> e depois são apagados automaticamente.
         {enviando && <div className="mt-1 text-zinc-700">Enviando "{enviando}"...</div>}
-        {msg && <div className={`mt-2 rounded-lg px-3 py-2 text-sm ${msg.tipo === "ok" ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>{msg.texto}</div>}
+        {msg && <div className={`mt-2 rounded-lg px-3 py-2 text-sm ${msg.tipo === "ok" ? "bg-green/10 text-green" : "bg-red/10 text-red"}`}>{msg.texto}</div>}
       </div>
     </section>
   );
@@ -206,7 +206,7 @@ function EnviarTransfer({ pi, onEnviado }) {
 
 function ListaArquivos({ titulo, icone, itens, vazio }) {
   return (
-    <section className="rounded-2xl bg-white border border-zinc-200 overflow-hidden">
+    <section className="rounded-2xl vidro-1 overflow-hidden">
       <div className="px-5 py-3.5 border-b border-zinc-200 flex items-center gap-2">
         <Icone nome={icone} className="w-5 h-5 text-zinc-500" />
         <h2 className="titulo-quadro">{titulo}</h2>
@@ -249,7 +249,7 @@ function BotaoPdfCronograma({ pi, etapas }) {
   };
   return (
     <div className="flex items-center gap-2">
-      {erro && <span className="text-xs text-red-600">{erro}</span>}
+      {erro && <span className="text-xs text-red">{erro}</span>}
       <button onClick={baixar} disabled={gerando || !etapas.length}
         className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 text-white px-3.5 py-2 text-sm font-semibold hover:bg-zinc-700 disabled:opacity-50">
         {gerando ? <Spinner className="w-4 h-4" /> : <Icone nome="pdf" className="w-4 h-4" />}
@@ -263,7 +263,7 @@ function BotaoPdfCronograma({ pi, etapas }) {
 function ContratoConsolidado({ obra, onAbrir }) {
   const c = obra.consolidado;
   return (
-    <section className="rounded-2xl bg-white border border-zinc-200 overflow-hidden">
+    <section className="rounded-2xl vidro-1 overflow-hidden">
       <div className="px-5 py-3.5 border-b border-zinc-200 flex flex-wrap items-center gap-3">
         <h2 className="titulo-quadro">Consolidado do contrato</h2>
         <div className="flex items-center gap-2 text-sm ml-auto">
@@ -303,13 +303,13 @@ function CabecalhoObra({ obra }) {
   const termino = ets.map((e) => e.data_prevista_fim).filter(Boolean).sort().pop();
   const Ind = ({ rotulo, valor, detalhe, cor = "text-zinc-900" }) => (
     <div className="rounded-xl bg-zinc-50 border border-zinc-200 px-4 py-3 min-w-0">
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{rotulo}</div>
+      <div className="text-xs font-semibold uppercase tracking-wider text-zinc-500">{rotulo}</div>
       <div className={`font-head font-bold text-lg sm:text-2xl tabular-nums leading-tight mt-0.5 truncate ${cor}`}>{valor}</div>
       {detalhe && <div className="text-xs text-zinc-500 mt-0.5 truncate">{detalhe}</div>}
     </div>
   );
   return (
-    <section className="rounded-2xl bg-white border border-zinc-200 p-5">
+    <section className="rounded-2xl vidro-1 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-xs font-mono font-bold text-zinc-500">PI {pi.codigo}</div>
@@ -322,7 +322,7 @@ function CabecalhoObra({ obra }) {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
           <Ind rotulo="Avanço geral" valor={`${avanco}%`} detalhe={`${macros.length} fase(s)`} />
           <Ind rotulo="Etapas concluídas" valor={`${concluidas}/${trabalho.length}`} />
-          <Ind rotulo="Em atraso" valor={atrasadas} cor={atrasadas ? "text-red-600" : "text-green-700"} detalhe={atrasadas ? "etapas além do previsto" : "nenhuma etapa atrasada"} />
+          <Ind rotulo="Em atraso" valor={atrasadas} cor={atrasadas ? "text-red" : "text-green"} detalhe={atrasadas ? "etapas além do previsto" : "nenhuma etapa atrasada"} />
           <Ind rotulo="Término previsto" valor={termino ? formatarData(termino) : "—"} detalhe={pi.prazo ? `prazo contratual ${formatarData(pi.prazo)}` : ""} />
         </div>
       )}
@@ -376,7 +376,7 @@ function LinhaTempoCliente({ etapas, pi }) {
   const ddmm = (iso) => (iso ? formatarData(iso).slice(0, 5) : "—");
 
   return (
-    <section className="rounded-2xl bg-white border border-zinc-200 overflow-hidden">
+    <section className="rounded-2xl vidro-1 overflow-hidden">
       <div className="px-5 py-3.5 border-b border-zinc-200 flex flex-wrap items-center gap-3">
         <Icone nome="linhaTempo" className="w-5 h-5 text-zinc-500" />
         <h2 className="titulo-quadro">Cronograma</h2>
@@ -395,19 +395,19 @@ function LinhaTempoCliente({ etapas, pi }) {
             <div style={{ width: LW + largura }}>
               {/* régua */}
               <div className="flex sticky top-0 z-20 bg-white border-b border-zinc-200">
-                <div className="shrink-0 sticky left-0 bg-zinc-50 z-30 border-r border-zinc-200 grid items-end gap-2 px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500" style={{ width: LW, gridTemplateColumns: colunas }}>
+                <div className="shrink-0 sticky left-0 bg-zinc-50 z-30 border-r border-zinc-200 grid items-end gap-2 px-3 pb-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-500" style={{ width: LW, gridTemplateColumns: colunas }}>
                   <span>Etapa</span>{largo && <><span className="text-center">Início</span><span className="text-center">Término</span><span className="text-right">%</span></>}
                 </div>
                 <div className="relative h-11" style={{ width: largura }}>
                   {meses.map((m) => (
-                    <div key={m.ini} className="absolute top-0 h-5 border-l border-zinc-300 pl-1.5 pt-0.5 text-[11px] font-semibold text-zinc-600 overflow-hidden whitespace-nowrap" style={{ left: x(m.ini), width: x(m.fim) - x(m.ini) }}>{x(m.fim) - x(m.ini) >= 40 ? m.rot : ""}</div>
+                    <div key={m.ini} className="absolute top-0 h-5 border-l border-zinc-300 pl-1.5 pt-0.5 text-xs font-semibold text-zinc-600 overflow-hidden whitespace-nowrap" style={{ left: x(m.ini), width: x(m.fim) - x(m.ini) }}>{x(m.fim) - x(m.ini) >= 40 ? m.rot : ""}</div>
                   ))}
                   {marcas.map((t) => (
                     <div key={t} className="absolute top-5 h-6 border-l border-zinc-200 pl-1 pt-1 text-[10px] font-mono text-zinc-400" style={{ left: x(t) }}>
                       {`${String(new Date(t).getDate()).padStart(2, "0")}/${String(new Date(t).getMonth() + 1).padStart(2, "0")}`}
                     </div>
                   ))}
-                  {hoje >= min && hoje <= max && <div className="absolute bottom-0 -translate-x-1/2 rounded bg-red-500 text-white text-[9px] font-bold px-1 leading-[14px]" style={{ left: x(hoje) }}>HOJE</div>}
+                  {hoje >= min && hoje <= max && <div className="absolute bottom-0 -translate-x-1/2 rounded bg-red text-white text-[9px] font-bold px-1 leading-[14px]" style={{ left: x(hoje) }}>HOJE</div>}
                 </div>
               </div>
               {itens.map((e) => {
@@ -420,19 +420,19 @@ function LinhaTempoCliente({ etapas, pi }) {
                 return (
                   <div key={e.id} className={`flex items-stretch border-b border-zinc-100 ${macro ? "bg-zinc-50/70" : ""}`}>
                     <div className={`shrink-0 sticky left-0 z-10 border-r border-zinc-200 grid items-center gap-2 py-2 ${macro ? "bg-zinc-50 px-3" : "bg-white pl-6 pr-3"}`} style={{ width: LW, gridTemplateColumns: colunas }}>
-                      <span className={`min-w-0 leading-snug break-words ${macro ? "text-sm font-semibold text-zinc-900" : "text-[13px] text-zinc-600"}`} title={e.nome}>
+                      <span className={`min-w-0 leading-snug break-words ${macro ? "text-sm font-semibold text-zinc-900" : "text-sm text-zinc-600"}`} title={e.nome}>
                         {e.nome}{textoHorario(e) && <span className="text-xs font-normal text-zinc-500 whitespace-nowrap">{textoHorario(e)}</span>}
-                        {atrasada && <span className="ml-1.5 align-middle rounded bg-red-50 text-red-600 text-[10px] font-semibold px-1 py-px">atrasada</span>}
+                        {atrasada && <span className="ml-1.5 align-middle rounded bg-red/10 text-red text-xs font-semibold px-1 py-px">atrasada</span>}
                       </span>
                       {largo && <>
                         <span className="text-center text-xs tabular-nums text-zinc-500">{ddmm(e.data_prevista_inicio)}</span>
-                        <span className={`text-center text-xs tabular-nums ${atrasada ? "text-red-600 font-semibold" : "text-zinc-500"}`}>{ddmm(e.data_prevista_fim)}</span>
+                        <span className={`text-center text-xs tabular-nums ${atrasada ? "text-red font-semibold" : "text-zinc-500"}`}>{ddmm(e.data_prevista_fim)}</span>
                         <span className="text-right text-xs tabular-nums font-semibold">{p}%</span>
                       </>}
                     </div>
                     <div className="relative min-h-[36px]" style={{ width: largura }}>
                       {marcas.map((t) => <div key={t} className="absolute top-0 bottom-0 border-l border-zinc-100" style={{ left: x(t) }} />)}
-                      {hoje >= min && hoje <= max && <div className="absolute top-0 bottom-0 w-0.5 bg-red-500/60 z-[1]" style={{ left: x(hoje) }} />}
+                      {hoje >= min && hoje <= max && <div className="absolute top-0 bottom-0 w-0.5 bg-red/60 z-[1]" style={{ left: x(hoje) }} />}
                       {ini && fim && (
                         <div className={`absolute top-1/2 -translate-y-1/2 rounded-full overflow-hidden ${macro ? "h-3.5" : "h-2.5"}`}
                           style={{ left: x(t1), width: Math.max(6, x(t2) - x(t1)), background: `${atrasada ? "#D64545" : cor}40` }}
@@ -452,7 +452,7 @@ function LinhaTempoCliente({ etapas, pi }) {
         <div className="px-5 py-3 border-t border-zinc-200 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-zinc-500">
           {Object.entries(STATUS_ETAPA).map(([k, v]) => <span key={k} className="flex items-center gap-1.5"><span className="w-3 h-2 rounded-sm" style={{ background: v.barra }} />{v.rotulo}</span>)}
           <span className="flex items-center gap-1.5"><span className="w-3 h-2 rounded-sm bg-[#D64545]" />Atrasada</span>
-          <span className="flex items-center gap-1.5"><span className="w-0.5 h-3 bg-red-500" />Hoje</span>
+          <span className="flex items-center gap-1.5"><span className="w-0.5 h-3 bg-red" />Hoje</span>
           <span className="sm:ml-auto">Parte escura da barra = percentual concluído</span>
         </div>
       )}

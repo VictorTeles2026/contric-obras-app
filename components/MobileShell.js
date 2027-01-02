@@ -40,9 +40,9 @@ export default function MobileShell({ children, nav, perfis, titulo }) {
   if (!permitido) return <TelaCarregando texto="Redirecionando..." />;
 
   return (
-    <div className="min-h-[100dvh] bg-panel flex flex-col">
+    <div className="min-h-[100dvh] flex flex-col">
       <header
-        className="sticky top-0 z-30 bg-navy text-white shrink-0 shadow-[0_2px_12px_rgba(11,46,68,0.18)]"
+        className="sticky top-0 z-30 vidro-topo text-white shrink-0 shadow-[0_2px_12px_rgba(11,46,68,0.18)]"
         style={{ paddingTop: "env(safe-area-inset-top)" }}
       >
         <div className="flex items-center justify-between gap-3 px-4 h-16 max-w-2xl mx-auto">
@@ -85,7 +85,7 @@ export default function MobileShell({ children, nav, perfis, titulo }) {
 
       {trocandoSenha && <AlterarSenha onFechar={() => setTrocandoSenha(false)} />}
       <nav
-        className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-line"
+        className="fixed bottom-0 left-0 right-0 z-30 vidro-2 vidro-flutua border-t"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         aria-label="Navegação principal"
       >
@@ -94,7 +94,7 @@ export default function MobileShell({ children, nav, perfis, titulo }) {
             const ativo = pathname === item.href;
             return (
               <Link key={item.href} href={item.href} aria-current={ativo ? "page" : undefined}
-                className={`relative flex-1 flex flex-col items-center gap-1 pt-2.5 pb-2 min-h-[60px] text-[11px] font-medium transition-colors ${ativo ? "text-cyan" : "text-muteddim active:text-muted"}`}>
+                className={`relative flex-1 flex flex-col items-center gap-1 pt-2.5 pb-2 min-h-[64px] text-xs tracking-tight whitespace-nowrap font-medium transition-colors ${ativo ? "text-cyan" : "text-muteddim active:text-muted"}`}>
                 <span className={`absolute top-0 h-[3px] w-8 rounded-b-full transition-all ${ativo ? "bg-cyan" : "bg-transparent"}`} />
                 <span className={`flex items-center justify-center w-12 h-7 rounded-full transition-colors ${ativo ? "bg-cyan/10" : ""}`}>
                   <Icone nome={item.icone} className="w-[22px] h-[22px]" strokeWidth={ativo ? 2.1 : 1.8} />

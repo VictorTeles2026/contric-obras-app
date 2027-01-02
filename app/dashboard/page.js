@@ -189,7 +189,7 @@ function DashboardPage() {
                 {prog !== null && (
                   <div className="flex items-center gap-2 mt-2">
                     <div className="flex-1 h-1.5 rounded-full bg-line overflow-hidden"><div className="h-full bg-cyan rounded-full" style={{ width: `${prog}%` }} /></div>
-                    <span className="text-[11px] font-mono text-muted w-8 text-right">{prog}%</span>
+                    <span className="text-xs font-mono text-muted w-8 text-right">{prog}%</span>
                   </div>
                 )}
               </Link>

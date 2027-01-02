@@ -60,7 +60,7 @@ export default function SolicitacoesCronogramaPage() {
   return (
     <PainelShell>
       <div className="flex flex-col min-h-full">
-        <div className="bg-white border-b border-line px-4 md:px-6 py-3 flex flex-wrap items-center gap-2">
+        <div className="vidro-2 border-b px-4 md:px-6 py-3 flex flex-wrap items-center gap-2">
           <SeletorPi pis={pis} value={piId} onChange={(v) => setPiId(v)} className="input !w-full sm:!w-auto sm:min-w-[280px] sm:max-w-md font-semibold" />
           {editavel && pi && (
             <button onClick={() => setNovaAberta(true)} className="btn btn-primario btn-sm !py-2 sm:ml-auto">
